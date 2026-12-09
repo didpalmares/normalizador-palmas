@@ -38,8 +38,9 @@ Web para normalizar los cargues de Aplicadores, Mantenimiento, Sanidad, Otros de
 4. En la pestaña **Actions** verás "Publicar en GitHub Pages". Cuando termine, la web queda en `https://TU-USUARIO.github.io/normalizador-palmas/`.
 
 ### 3. Dar acceso a un colaborador
-1. Supabase → **Table Editor → colaboradores → Insert row**: su correo y nombre.
-2. Supabase → **Authentication → Users → Add user → Send invitation** con el mismo correo. Le llega un correo, abre el enlace y crea su contraseña.
+1. Supabase → **Table Editor → colaboradores → Insert row**: correo, cédula, nombre, cargo y rol (SUPER ADMINISTRADOR, ADMINISTRADOR, INGENIERIA DE DATOS o ANALISTAS DE DATOS).
+2. Supabase → **Authentication → Users → Add user → Create new user**: el mismo correo, la contraseña inicial y marca **Auto Confirm User**. (La opción *Send invitation* solo funciona si se configura un servidor de correo propio en *Authentication → Emails → SMTP*.)
+3. Cada colaborador puede cambiar su contraseña desde la pantalla de ingreso con *¿Olvidaste tu contraseña?* (también requiere el servidor de correo).
 3. Para quitar el acceso: en `colaboradores` pon `activo = false`.
 
 ## Subir cambios (actualizar la web)
