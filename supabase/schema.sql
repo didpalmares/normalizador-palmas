@@ -167,3 +167,8 @@ exception when duplicate_object then null; end $$;
 
 -- ---------- Primer colaborador (cambia el correo por el tuyo) ----------
 -- insert into public.colaboradores (email, nombre) values ('tu-correo@empresa.com', 'Tu nombre');
+
+-- ---------- Roles de colaboradores (2026-12-09) ----------
+alter table public.colaboradores add column if not exists cedula text, add column if not exists cargo text, add column if not exists rol text not null default 'ANALISTAS DE DATOS';
+alter table public.colaboradores drop constraint if exists colaboradores_rol_chk;
+alter table public.colaboradores add constraint colaboradores_rol_chk check (rol in ('SUPER ADMINISTRADOR','ADMINISTRADOR','INGENIERIA DE DATOS','ANALISTAS DE DATOS'));
