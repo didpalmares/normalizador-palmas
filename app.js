@@ -70,7 +70,7 @@ async function revisarVersion() {
     const v = (await r.json()).version;
     if (v && v !== VERSION && !$('nbNueva')) {
       document.body.insertAdjacentHTML('beforeend', `<div id="nbNueva">Hay una versión nueva del normalizador.<button type="button">Actualizar</button></div>`);
-      $('nbNueva').querySelector('button').onclick = () => location.reload();
+      $('nbNueva').querySelector('button').onclick = () => location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash);
     }
   } catch (e) {}
 }

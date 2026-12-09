@@ -24,7 +24,7 @@ jobs:
           V="$(date -u +%Y%m%d%H%M)-${GITHUB_SHA::7}"
           mkdir -p _site
           cp -r index.html app.js config.js .nojekyll _site/
-          sed -i "s/__VERSION__/$V/" _site/index.html
+          sed -i "s/__VERSION__/$V/g" _site/index.html
           echo "{ \"version\": \"$V\" }" > _site/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
