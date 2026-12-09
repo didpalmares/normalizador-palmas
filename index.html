@@ -1486,7 +1486,7 @@ const CONCEPTO_DSC = 'DESCUENTO HERRAMIENTA';
 const MAX_CUOTAS = 24;
 let DESC_STAMP = ''; // marca de creación para filas del archivo sin marca propia (fecha de modificación del archivo)
 const stampCreacion = (d = new Date()) => `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
-const HDR_DSC = ['COMPAÑÍA COD', 'FECHA ENTREGA', 'CC', 'NOMBRE', 'LABOR', 'COD ARTÍCULO', 'ARTÍCULO', 'VALOR TOTAL', 'CUOTAS', 'CUOTA N°', 'VALOR CUOTA', 'QUINCENA', 'FECHA COMPENSACIÓN', 'SALDO DESPUÉS', 'DESCRIPCIÓN', 'ID DESCUENTO', 'LLAVE'];
+const HDR_DSC = ['COMPAÑÍA COD', 'FECHA ENTREGA', 'CC', 'NOMBRE', 'LABOR', 'COD ARTÍCULO', 'ARTÍCULO', 'VALOR TOTAL', 'CUOTAS', 'CUOTA N°', 'SALDO ANTES', 'VALOR CUOTA', 'SALDO DESPUÉS', 'CUOTAS PENDIENTES', 'QUINCENA', 'FECHA COMPENSACIÓN', 'DESCRIPCIÓN', 'ID DESCUENTO', 'LLAVE'];
 const CAMPOS_DSC = {
   fecha: ['FECHA', 'FECHA ENTREGA', 'FECHA INICIO', 'Fecha descuento'], cc: ['CC', 'Cedula', 'Identificacion', 'Documento'], nombre: ['NOMBRE', 'Nombres y apellidos', 'Trabajador', 'Empleado'],
   labor: ['LABOR', 'Labor realizada', 'Channel'], cod: ['COD ARTÍCULO', 'COD ARTICULO', 'CODIGO ARTICULO', 'ARTICULO', 'ARTÍCULO', 'HERRAMIENTA', 'CODIGO', 'PRODUCTID'],
@@ -1543,15 +1543,15 @@ function normalizarDescuentos(hdrIn, rowsIn) {
     const pk = [r.cc, r.cod, r.total, r.n, r.fecha].join('|'); if (parecidos.has(pk)) obs.push([r.fila, r.fecha, r.nombre, r.cc, null, 'DUPLICADO', `Mismo artículo, valor, cuotas y fecha que la fila ${parecidos.get(pk)}: verifica que no sea el mismo descuento dos veces`]); else parecidos.set(pk, r.fila);
     const vals = cuotasDe(r.total, r.n); let q = { q: r.q0.q, m: r.q0.m, y: r.q0.y }, saldo = r.total;
     vals.forEach((v, j) => {
-      saldo = xlRound(saldo - v, 2);
+      const antes = saldo; saldo = xlRound(saldo - v, 2);
       const comp = qInicio(q);
-      cuotas.push({ ...r, cuota: j + 1, valor: v, quincena: qLabel(q), comp, saldo, llave: `${r.id}_C${p2(j + 1)}`,
-        ga6: (r.desc ? r.desc + ' · ' : '') + `DESCUENTO ${r.art} CUOTA ${j + 1} DE ${r.n}` });
+      cuotas.push({ ...r, cuota: j + 1, valor: v, quincena: qLabel(q), comp, antes, saldo, pend: r.n - j - 1, llave: `${r.id}_C${p2(j + 1)}`,
+        ga6: (r.desc ? r.desc + ' · ' : '') + `DESCUENTO ${r.art} CUOTA ${j + 1} DE ${r.n} · SALDO ${saldo}` });
       q = qSig(q);
     });
   }
   obs.sort((a, b) => (a[0] || 0) - (b[0] || 0));
-  const rows = cuotas.map(c => [72, c.fecha, c.cc, c.nombre, c.labor, c.cod, c.art, c.total, c.n, c.cuota, c.valor, c.quincena, c.comp, c.saldo, c.ga6, c.id, c.llave]);
+  const rows = cuotas.map(c => [72, c.fecha, c.cc, c.nombre, c.labor, c.cod, c.art, c.total, c.n, c.cuota, c.antes, c.valor, c.saldo, c.pend, c.quincena, c.comp, c.ga6, c.id, c.llave]);
   return { hdr: HDR_DSC.slice(), rows, recs: cuotas, obs, stats: {}, grupos: recs.length, descuentos: recs, col: n => HDR_DSC.findIndex(h => nk(h) === nk(n)) };
 }
 function exportarDescuentos(res) {
@@ -1562,7 +1562,10 @@ function exportarDescuentos(res) {
       ORDERID: r.llave, LINENUMBER: cc, SUBLINENUMBER: ymd(r.comp), EVENTTYPEID: 'ET_TCO_DESCUENTOS', PRODUCTID: r.cod, PRODUCTNAME: r.art,
       VALUE: general(r.valor, 2), UNITTYPEFORVALUE: 'COP', COMPENSATIONDATE: mdy(r.comp), CHANNEL: r.labor, BUSINESSUNITNAME: 'TCO6',
       GENERICATTRIBUTE3: r.nombre || '', GENERICATTRIBUTE6: r.ga6, GENERICATTRIBUTE7: r.cod, GENERICATTRIBUTE8: 'COP', GENERICATTRIBUTE9: `CUOTA ${p2(r.cuota)} DE ${p2(r.n)}`,
-      GENERICATTRIBUTE10: general(r.total, 2), GENERICATTRIBUTE11: r.id, GENERICATTRIBUTE12: r.quincena, GENERICATTRIBUTE23: CONCEPTO_DSC,
+      GENERICATTRIBUTE10: general(r.total, 2), GENERICATTRIBUTE11: r.id, GENERICATTRIBUTE12: r.quincena, GENERICATTRIBUTE13: general(r.saldo, 2), GENERICATTRIBUTE23: CONCEPTO_DSC,
+      // Saldo por quincena en números (COP) para usarlo en reglas o reportes: GN1 saldo después de la cuota, GN2 saldo antes, GN3 valor total, GN4 cuotas pendientes
+      GENERICNUMBER1: general(r.saldo, 2), UNITTYPEFORGENERICNUMBER1: 'COP', GENERICNUMBER2: general(r.antes, 2), UNITTYPEFORGENERICNUMBER2: 'COP',
+      GENERICNUMBER3: general(r.total, 2), UNITTYPEFORGENERICNUMBER3: 'COP', GENERICNUMBER4: String(r.pend), UNITTYPEFORGENERICNUMBER4: 'integer',
     });
     sta.push(colsSta.map(k => String(v[k]).replace(/[;\r\n]+/g, ' ')).join(';') + ';');
     const t = Object.fromEntries(colsTa.map(k => [k, '']));
@@ -1769,12 +1772,12 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
         ['Difiere', 'Parte el valor total en N cuotas quincenales (pesos enteros; la última ajusta) desde la quincena de la fecha de entrega y las siguientes: 21 del mes anterior al 5 = Q1, 6 al 20 = Q2.'],
         ['Fecha', 'COMPENSATIONDATE de cada cuota = fecha inicial de su corte (21 o 6), así cada cuota cae en su periodo de SAP. Las cuotas futuras quedan montadas de una vez.'],
         ['Llave', '72_2_D[AAMMDDHHMMSS de creación]_[ARTÍCULO]_C[cuota]. La marca de creación evita que un descuento nuevo reemplace a uno anterior del mismo artículo y quincena; volver a montar el mismo archivo sí lo reemplaza.'],
-        ['Exporta', 'TXSTA con EVENTTYPEID ET_TCO_DESCUENTOS, PRODUCTID = artículo, PRODUCTNAME = descripción, VALUE = cuota en COP, GA9 cuota (01 DE 06), GA10 valor total, GA11 id del descuento, GA12 quincena y GA23 DESCUENTO HERRAMIENTA; y TXTA con la posición = cédula.'],
+        ['Exporta', 'TXSTA con EVENTTYPEID ET_TCO_DESCUENTOS, PRODUCTID = artículo, PRODUCTNAME = descripción, VALUE = cuota en COP, GA9 cuota (01 DE 06), GA10 valor total, GA11 id del descuento, GA12 quincena, GA13 saldo y GA23 DESCUENTO HERRAMIENTA; saldo por quincena en GN1 (saldo después de la cuota), GN2 (saldo antes), GN3 (valor total) y GN4 (cuotas pendientes); y TXTA con la posición = cédula.'],
       ],
       normalizar: (h, r) => normalizarDescuentos(h, r), exportar: exportarDescuentos,
       cuotas: [], excluir: [], notaCuotas: 'Descuentos no lleva metas.',
       ccDe: (res, r) => r[res.col('CC')], fechaDe: (res, r) => r[res.col('FECHA COMPENSACIÓN')], nombreDe: (res, r) => r[res.col('NOMBRE')],
-      xlsx: { nombre: '_normalizado.xlsx', hoja: 'Cuotas', fecha: ['FECHA ENTREGA', 'FECHA COMPENSACIÓN'], horas: [], dec: [] },
+      xlsx: { nombre: '_normalizado.xlsx', hoja: 'Cuotas', fecha: ['FECHA ENTREGA', 'FECHA COMPENSACIÓN'], horas: [], dec: [], miles: ['VALOR TOTAL', 'SALDO ANTES', 'VALOR CUOTA', 'SALDO DESPUÉS'] },
       extraTiles: res => { const t = res.descuentos.reduce((a, r) => a + r.total, 0), qs = [...new Set(res.recs.map(r => r.quincena))];
         const c0 = Math.min(...res.recs.map(r => r.comp)), q1 = res.recs.filter(r => r.comp === c0).reduce((a, r) => a + r.valor, 0);
         return [['Descuentos', fmtN(res.descuentos.length)], ['Valor total', fmtN(t)], ['Cuotas', `${fmtN(res.recs.length)} <small>en ${qs.length} quincena${qs.length > 1 ? 's' : ''}</small>`], ['Primera quincena', fmtN(q1)]]; },
@@ -2021,7 +2024,7 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
   function xlsxNormalizado() {
     const cfg = L(), X = cfg.xlsx, { hdr, rows } = RES;
     const ix = n => hdr.findIndex(h => nk(h) === nk(n));
-    const fch = X.fecha.map(ix), times = X.horas.map(ix), dec = X.dec.map(ix);
+    const fch = X.fecha.map(ix), times = X.horas.map(ix), dec = X.dec.map(ix), miles = (X.miles || []).map(ix);
     const c1 = ix('1RA APLICACIÓN (A+P)'), cA = ix('ANTESIS'), cP = ix('POST-ANTESIS');
     const aoa = [hdr.slice()];
     for (const r of rows) {
@@ -2033,7 +2036,7 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     for (let i = 1; i <= rows.length; i++) {
       const set = (ci, z) => { if (ci < 0) return; const a = XLSX.utils.encode_cell({ r: i, c: ci }); if (ws[a] && ws[a].t === 'n') ws[a].z = z; };
-      fch.forEach(t => set(t, 'dd/mm/yyyy')); times.forEach(t => set(t, 'hh:mm:ss')); dec.forEach(t => set(t, '0.00'));
+      fch.forEach(t => set(t, 'dd/mm/yyyy')); times.forEach(t => set(t, 'hh:mm:ss')); dec.forEach(t => set(t, '0.00')); miles.forEach(t => set(t, '#,##0'));
     }
     ws['!autofilter'] = { ref: ws['!ref'] };
     ws['!cols'] = hdr.map(h => ({ wch: Math.min(Math.max(String(h).length + 2, 9), 34) }));
@@ -2461,7 +2464,7 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
         const v = toNum(g('valor').value), n = Math.round(toNum(g('cuotas').value) || 0), f = toSerial(g('fecha').value);
         if (!v || n < 1 || n > MAX_CUOTAS) { tr.querySelector('.u').innerHTML = n > MAX_CUOTAS ? `máximo ${MAX_CUOTAS} cuotas` : 'valor / cuotas'; return; }
         const c = cuotasDe(v, n); let q = f != null ? quincenaDe(f) : null, ult = q; if (q) for (let i = 1; i < n; i++) ult = qSig(ult);
-        tr.querySelector('.u').innerHTML = `${n} × ${fmtN(c[0])}${c[n - 1] !== c[0] ? ` (última ${fmtN(c[n - 1])})` : ''}<br>${q ? qLabel(q) + (n > 1 ? ' → ' + qLabel(ult) : '') : 'pon la fecha'}`;
+        tr.querySelector('.u').innerHTML = `${n} × ${fmtN(c[0])}${c[n - 1] !== c[0] ? ` (última ${fmtN(c[n - 1])})` : ''}<br>${q ? qLabel(q) + (n > 1 ? ' → ' + qLabel(ult) : '') : 'pon la fecha'}${n > 1 ? `<br>saldo tras la 1ª: ${fmtN(v - c[0])}` : ''}`;
       },
       leer(g, tr) {
         const err = [], fecha = toSerial(g('fecha')), cc = g('cc').replace(/\D/g, ''), v = toNum(g('valor')), n = toNum(g('cuotas')) || 1, cod = g('cod');
@@ -2475,7 +2478,7 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
       repetido: 'misma cédula, fecha, artículo, valor y cuotas',
       lista: 'dsListBody', tabla: 'dsLista', info: 'dsInfo', clear: 'bDsClear',
       filaLista: m => { let q = quincenaDe(toSerial(m.fecha)), u = q; for (let i = 1; i < (m.cuotas || 1); i++) u = qSig(u);
-        const c = String(m.clave || ''); return `<td>${esc(dmy(toSerial(m.fecha)))}</td><td>${esc(m.cc)}</td><td>${esc(m.nombre)}</td><td>${esc(m.labor)}</td><td>${esc(m.cod)} · ${esc(ARTICULOS[m.cod] || m.conc || '')}</td><td class="num">${fmtN(m.valor)}</td><td class="num">${fmtN(m.cuotas || 1)} × ${fmtN(cuotasDe(m.valor, m.cuotas || 1)[0])}</td><td>${qLabel(q)}${(m.cuotas || 1) > 1 ? ' → ' + qLabel(u) : ''}</td><td class="mono" title="Marca de creación (va en la llave)">${c.length === 12 ? `${c.slice(4, 6)}/${c.slice(2, 4)}/${c.slice(0, 2)} ${c.slice(6, 8)}:${c.slice(8, 10)}` : esc(c)}</td>`; },
+        const c = String(m.clave || ''); return `<td>${esc(dmy(toSerial(m.fecha)))} <button type="button" data-plan="${m.id}" title="Ver cuotas y saldo por quincena" aria-label="Ver cuotas y saldo por quincena">📅</button></td><td>${esc(m.cc)}</td><td>${esc(m.nombre)}</td><td>${esc(m.labor)}</td><td>${esc(m.cod)} · ${esc(ARTICULOS[m.cod] || m.conc || '')}</td><td class="num">${fmtN(m.valor)}</td><td class="num">${fmtN(m.cuotas || 1)} × ${fmtN(cuotasDe(m.valor, m.cuotas || 1)[0])}</td><td>${qLabel(q)}${(m.cuotas || 1) > 1 ? ' → ' + qLabel(u) : ''}</td><td class="mono" title="Marca de creación (va en la llave)">${c.length === 12 ? `${c.slice(4, 6)}/${c.slice(2, 4)}/${c.slice(0, 2)} ${c.slice(6, 8)}:${c.slice(8, 10)}` : esc(c)}</td>`; },
       resumen: l => `${fmtN(l.length)} descuento${l.length > 1 ? 's' : ''} creado${l.length > 1 ? 's' : ''} en la web · ${fmtN(l.reduce((a, m) => a + m.valor, 0))} en total · ${fmtN(l.reduce((a, m) => a + (m.cuotas || 1), 0))} cuotas`,
     },
   };
@@ -2486,6 +2489,11 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
     for (const [k, v] of Object.entries(d)) { const el = g(k); if (!el || v == null || v === '') continue; el.value = k === 'fecha' ? fechaISO(v) : v; }
     tr.querySelectorAll('[data-k="cc"],[data-k="nombre"]').forEach(i => i.setAttribute('autocomplete', 'off'));
     $(G.body).appendChild(tr); G.pintar(tr, g); return tr;
+  }
+  // Plan de cuotas de un descuento: quincena, fecha de compensación, cuota y saldo que queda
+  function planCuotas(m) {
+    const n = m.cuotas || 1, vals = cuotasDe(m.valor, n); let q = quincenaDe(toSerial(m.fecha)), saldo = m.valor;
+    return vals.map((v, j) => { const antes = saldo; saldo = xlRound(saldo - v, 2); const f = { n: j + 1, q: qLabel(q), comp: qInicio(q), antes, v, saldo }; q = qSig(q); return f; });
   }
   function gxPintarLista(est) {
     const G = GRIDS[est], l = manDe(est);
@@ -2547,6 +2555,10 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
       toast(`${filas.length} fila${filas.length > 1 ? 's pegadas' : ' pegada'}.`);
     });
     $(G.lista).addEventListener('click', e => {
+      const bp = e.target.closest('button[data-plan]');
+      if (bp) { const tr = bp.closest('tr'), sig = tr.nextElementSibling; if (sig?.classList.contains('plan')) { sig.remove(); return; }
+        const m = MANUAL.find(x => x.id === bp.dataset.plan); if (!m) return;
+        tr.insertAdjacentHTML('afterend', `<tr class="plan"><td colspan="${tr.cells.length}" style="background:#f8fafc"><table style="width:auto;margin:4px 0"><thead><tr><th>Cuota</th><th>Quincena</th><th>Fecha compensación</th><th>Saldo antes</th><th>Cuota</th><th>Saldo después</th></tr></thead><tbody>${planCuotas(m).map(f => `<tr><td>${f.n} de ${m.cuotas || 1}</td><td>${f.q}</td><td>${dmy(f.comp)}</td><td class="num">${fmtN(f.antes)}</td><td class="num">${fmtN(f.v)}</td><td class="num"><b>${fmtN(f.saldo)}</b></td></tr>`).join('')}</tbody></table></td></tr>`); return; }
       const be = e.target.closest('button[data-e]'); if (be) { const m = MANUAL.find(x => x.id === be.dataset.e); if (m) gxEditar(est, m); return; }
       const b = e.target.closest('button[data-i]'); if (!b) return;
       MANUAL = MANUAL.filter(x => x.id !== b.dataset.i); guardarManual(); gxPintarLista(est); procesar();
