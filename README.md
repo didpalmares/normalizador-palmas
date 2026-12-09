@@ -29,7 +29,7 @@ Web para normalizar los cargues de Aplicadores, Mantenimiento, Sanidad, Otros de
    ```
 4. **Authentication → Sign In / Providers → Email**: deja activo *Email*, **desactiva "Allow new users to sign up"** (nadie se registra solo).
 5. **Authentication → URL Configuration**: en *Site URL* pon la dirección de GitHub Pages (paso 2), por ejemplo `https://TU-USUARIO.github.io/normalizador-palmas/`, y agrégala también en *Redirect URLs*.
-6. **Project Settings → API**: copia la **Project URL** y la llave **anon public** y pégalas en `config.js`. Nunca uses la llave `service_role`.
+6. **Project Settings → API Keys**: copia la **Project URL** y la llave **publishable** (sb_publishable_…) y pégalas en `config.js`. Nunca uses una llave secreta (`sb_secret_…` o `service_role`).
 
 ### 2. GitHub (publicación)
 1. En github.com crea un repositorio **público** vacío llamado `normalizador-palmas` (sin README).
