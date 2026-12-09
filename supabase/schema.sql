@@ -172,3 +172,31 @@ exception when duplicate_object then null; end $$;
 alter table public.colaboradores add column if not exists cedula text, add column if not exists cargo text, add column if not exists rol text not null default 'ANALISTAS DE DATOS';
 alter table public.colaboradores drop constraint if exists colaboradores_rol_chk;
 alter table public.colaboradores add constraint colaboradores_rol_chk check (rol in ('SUPER ADMINISTRADOR','ADMINISTRADOR','INGENIERIA DE DATOS','ANALISTAS DE DATOS'));
+
+-- ---------- Personal (base de cédulas, nombres y labor) ----------
+create table if not exists public.personal (
+  id          uuid not null unique default gen_random_uuid(),
+  cedula      text primary key check (cedula ~ '^[0-9]{5,12}$'),
+  nombre      text not null,
+  labor       text not null,
+  activo      boolean not null default true,
+  creado_por      uuid default auth.uid(),
+  creado_email    text default (auth.jwt() ->> 'email'),
+  creado_en       timestamptz not null default now(),
+  modificado_por  uuid,
+  modificado_email text,
+  modificado_en   timestamptz not null default now()
+);
+alter table public.personal enable row level security;
+drop policy if exists per_lee on public.personal;
+drop policy if exists per_crea on public.personal;
+drop policy if exists per_edita on public.personal;
+create policy per_lee   on public.personal for select to authenticated using (public.es_colaborador());
+create policy per_crea  on public.personal for insert to authenticated with check (public.es_colaborador());
+create policy per_edita on public.personal for update to authenticated using (public.es_colaborador()) with check (public.es_colaborador());
+grant select, insert, update on public.personal to authenticated;
+revoke all on public.personal from anon;
+drop trigger if exists personal_modificado on public.personal;
+create trigger personal_modificado before update on public.personal for each row execute function public.marcar_modificado();
+drop trigger if exists personal_historial on public.personal;
+create trigger personal_historial after insert or update on public.personal for each row execute function public.guardar_historial();

@@ -164,6 +164,8 @@ async function entrar(user) {
   await listoNormalizador();
   await cargarPendientes(true);
   suscribir();
+  await cargarPersonal(); suscribirPersonal(); activarBuscador();
+  estado(($('nbEstado')?.textContent || 'Conectado') + ` · ${fmt(PERSONAL.length)} personas en la base`);
 }
 const listoNormalizador = () => new Promise(r => window.Normalizador ? r() : document.addEventListener('normalizador-listo', r, { once: true }));
 const estado = t => { if ($('nbEstado')) $('nbEstado').textContent = t; };
@@ -392,3 +394,169 @@ async function accionRegistro(a, r, refrescar) {
     }
   } catch (e) { aviso('No se pudo: ' + (e.message || e)); }
 }
+
+/* ---------- base de personal: buscador de nombre / cédula en otros destajos ---------- */
+const LABORES_PERSONAL = ['APLICADORES', 'COSECHA', 'MANTENIMIENTO', 'SANIDAD', 'REUBICADOS'];
+const sinTilde = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+let PERSONAL = [], PER_CC = new Map();
+
+function indexarPersona(p) {
+  const pal = sinTilde(p.nombre).split(' ').filter(Boolean);
+  return { ...p, _n: pal.join(' '), _pal: pal, _ini: pal.map(w => w[0]).join('') };
+}
+async function cargarPersonal() {
+  const todos = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await sb.from('personal').select('cedula,nombre,labor').eq('activo', true).order('nombre').range(desde, desde + 999);
+    if (error) { aviso('No se pudo cargar la base de personal: ' + error.message); return; }
+    todos.push(...data); if (data.length < 1000) break;
+  }
+  PERSONAL = todos.map(indexarPersona); PER_CC = new Map(PERSONAL.map(p => [p.cedula, p]));
+}
+function suscribirPersonal() {
+  let t = null;
+  sb.channel('personal').on('postgres_changes', { event: '*', schema: 'public', table: 'personal' }, () => { clearTimeout(t); t = setTimeout(cargarPersonal, 1000); }).subscribe();
+}
+
+// Busca por cédula (prefijo), por palabras del nombre en cualquier orden (prefijos) o por iniciales (QCE → QUIÑONES CORTES EDISON)
+function buscarPersonas(q, max = 8) {
+  q = sinTilde(q); if (!q) return [];
+  if (/^\d+$/.test(q)) return PERSONAL.filter(p => p.cedula.startsWith(q)).slice(0, max);
+  const toks = q.split(' ').filter(Boolean), out = [];
+  for (const p of PERSONAL) {
+    let pts = 0;
+    if (toks.every(t => p._pal.some(w => w.startsWith(t)))) pts = 3 + (p._pal[0].startsWith(toks[0]) ? 1 : 0);
+    else if (p._n.includes(q)) pts = 2;
+    else if (toks.length === 1 && q.length >= 2 && (p._ini.startsWith(q) || p._ini.includes(q))) pts = p._ini.startsWith(q) ? 2 : 1;
+    if (pts) out.push([pts, p]);
+  }
+  return out.sort((a, b) => b[0] - a[0] || a[1]._n.localeCompare(b[1]._n)).slice(0, max).map(x => x[1]);
+}
+
+document.head.insertAdjacentHTML('beforeend', `<style>
+#perDrop{position:fixed;z-index:9000;background:#fff;border:1px solid #cfdcd5;border-radius:10px;box-shadow:0 14px 34px rgba(15,59,46,.18);min-width:340px;max-width:460px;max-height:320px;overflow:auto;font-size:13px;padding:4px}
+#perDrop .op{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:7px;cursor:pointer}
+#perDrop .op b{font-weight:600;color:#1f2d27}#perDrop .op small{color:#5b6b64;white-space:nowrap}
+#perDrop .op.sel,#perDrop .op:hover{background:#e8f3ee}
+#perDrop .vacio{padding:8px 10px;color:#7a8a83}#perDrop .add{color:#1d6b4f;font-weight:700}
+#mgBody input.per-no{border-color:#dc2626 !important;background:#fef2f2 !important}
+#mgBody input.per-ok{border-color:#16a34a !important}
+#perAviso{position:fixed;right:18px;bottom:18px;z-index:9500;background:#fff7ed;border:1px solid #fdba74;color:#7c2d12;border-radius:12px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,.15);max-width:380px;font-size:13px}
+#perAviso button{margin:8px 8px 0 0;padding:6px 12px;border-radius:8px;border:0;cursor:pointer;font:inherit;font-weight:600}
+#perAviso .si{background:#1d6b4f;color:#fff}#perAviso .no{background:#f1f5f9;color:#334155}
+#perModal{position:fixed;inset:0;z-index:9600;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+#perModal form{background:#fff;border-radius:14px;padding:22px;width:100%;max-width:420px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+#perModal h3{margin:0 0 4px;color:#0f3b2e}#perModal p{margin:0 0 12px;color:#5b6b64;font-size:13px}
+#perModal label{display:block;font-size:12px;font-weight:700;margin:10px 0 4px;color:#2f3e38}
+#perModal input,#perModal select{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cfdcd5;border-radius:8px;font:inherit}
+#perModal .acc{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+#perModal .acc button{padding:9px 14px;border-radius:8px;border:0;font:inherit;font-weight:700;cursor:pointer}
+#perModal .ok{background:#1d6b4f;color:#fff}#perModal .cancel{background:#f1f5f9;color:#334155}
+#perModal .err{color:#b91c1c;font-size:12px;min-height:14px;margin-top:8px}
+</style>`);
+
+let perDrop = null, perSel = 0, perInput = null, perOps = [];
+const filaDe = el => el?.closest?.('#mgBody tr');
+const campo = (tr, k) => tr.querySelector(`[data-k="${k}"]`);
+function ponerValor(el, v) { if (!el) return; el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+function cerrarDrop() { perDrop?.remove(); perDrop = null; perOps = []; }
+
+function llenarFila(tr, p) {
+  ponerValor(campo(tr, 'cc'), p.cedula); ponerValor(campo(tr, 'nombre'), p.nombre); ponerValor(campo(tr, 'labor'), p.labor);
+  ['cc', 'nombre'].forEach(k => { campo(tr, k).classList.remove('per-no'); campo(tr, k).classList.add('per-ok'); });
+  $('perAviso')?.remove();
+}
+function elegir(i) {
+  const tr = filaDe(perInput), op = perOps[i]; if (!tr || !op) return;
+  cerrarDrop();
+  if (op === 'nuevo') return abrirAgregar(tr);
+  llenarFila(tr, op);
+  (campo(tr, 'valor') || campo(tr, 'tipo'))?.focus?.();
+}
+function mostrarDrop(input) {
+  const q = input.value.trim(); perInput = input;
+  if (!q || (input.dataset.k === 'cc' && !/^\d+$/.test(q))) return cerrarDrop();
+  const res = buscarPersonas(q);
+  perOps = res.length ? res : (input.dataset.k === 'nombre' || q.length >= 5 ? ['nuevo'] : []);
+  if (!perOps.length) return cerrarDrop();
+  perSel = 0;
+  if (!perDrop) { perDrop = document.createElement('div'); perDrop.id = 'perDrop'; perDrop.setAttribute('role', 'listbox'); document.body.appendChild(perDrop); perDrop.addEventListener('mousedown', e => { e.preventDefault(); const o = e.target.closest('[data-i]'); if (o) elegir(+o.dataset.i); }); }
+  perDrop.innerHTML = (res.length ? '' : `<div class="vacio">No hay personas que coincidan con “${esc(q)}”.</div>`) +
+    perOps.map((p, i) => p === 'nuevo' ? `<div class="op add" data-i="${i}" role="option">➕ Agregar persona nueva a la base</div>`
+      : `<div class="op${i === perSel ? ' sel' : ''}" data-i="${i}" role="option"><b>${esc(p.nombre)}</b><small>${esc(p.cedula)} · ${esc(p.labor)}</small></div>`).join('');
+  const r = input.getBoundingClientRect();
+  const ancho = Math.min(460, innerWidth - 16); perDrop.style.minWidth = Math.min(340, ancho) + 'px'; perDrop.style.maxWidth = ancho + 'px';
+  perDrop.style.left = Math.max(8, Math.min(r.left, innerWidth - ancho - 8)) + 'px';
+  perDrop.style.top = (r.bottom + 4 + 320 > innerHeight ? Math.max(8, r.top - 324) : r.bottom + 4) + 'px';
+}
+function marcarSel() { perDrop?.querySelectorAll('.op').forEach((o, i) => o.classList.toggle('sel', i === perSel)); perDrop?.querySelector('.op.sel')?.scrollIntoView({ block: 'nearest' }); }
+
+// Al salir de la cédula: llena nombre y labor, o avisa que no existe
+function revisarCedula(tr) {
+  const ccIn = campo(tr, 'cc'); if (!ccIn) return;
+  const cc = ccIn.value.replace(/\D/g, '');
+  ccIn.classList.remove('per-ok', 'per-no');
+  if (!cc || !PERSONAL.length) return;
+  const p = PER_CC.get(cc);
+  if (p) { if (sinTilde(campo(tr, 'nombre').value) !== p._n || !campo(tr, 'labor').value) llenarFila(tr, p); else ccIn.classList.add('per-ok'); return; }
+  ccIn.classList.add('per-no'); avisoNoExiste(tr, cc);
+}
+function avisoNoExiste(tr, cc) {
+  $('perAviso')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `<div id="perAviso" role="alert"><b>⚠ La cédula ${esc(cc)} no está en la base de personal.</b><br>Revisa que esté bien escrita o agrégala para que quede actualizada.<br><button type="button" class="si">➕ Agregar a la base</button><button type="button" class="no">Cerrar</button></div>`);
+  const a = $('perAviso');
+  a.querySelector('.si').onclick = () => { a.remove(); abrirAgregar(tr); };
+  a.querySelector('.no').onclick = () => a.remove();
+  clearTimeout(avisoNoExiste._t); avisoNoExiste._t = setTimeout(() => a.remove(), 15000);
+}
+function abrirAgregar(tr) {
+  $('perModal')?.remove();
+  const cc = (campo(tr, 'cc')?.value || '').replace(/\D/g, ''), nom = campo(tr, 'nombre')?.value || '', lab = sinTilde(campo(tr, 'labor')?.value || '');
+  document.body.insertAdjacentHTML('beforeend', `<div id="perModal"><form>
+    <h3>Agregar persona a la base</h3><p>Queda disponible de inmediato para todos los colaboradores.</p>
+    <label for="pmCc">Cédula</label><input id="pmCc" inputmode="numeric" required pattern="[0-9]{5,12}" value="${esc(cc)}">
+    <label for="pmNom">Nombre completo (apellidos y nombres)</label><input id="pmNom" required value="${esc(/^\d+$/.test(nom.trim()) ? '' : nom)}" placeholder="PEREZ GOMEZ JUAN">
+    <label for="pmLab">Labor</label><select id="pmLab" required>${LABORES_PERSONAL.map(l => `<option${l === lab ? ' selected' : ''}>${l}</option>`).join('')}</select>
+    <div class="err" id="pmErr"></div>
+    <div class="acc"><button type="button" class="cancel">Cancelar</button><button type="submit" class="ok">Guardar en la base</button></div></form></div>`);
+  const m = $('perModal'), f = m.querySelector('form');
+  m.querySelector('.cancel').onclick = () => m.remove();
+  m.addEventListener('mousedown', e => { if (e.target === m) m.remove(); });
+  (cc ? $('pmNom') : $('pmCc')).focus();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const p = { cedula: $('pmCc').value.replace(/\D/g, ''), nombre: $('pmNom').value.toUpperCase().replace(/\s+/g, ' ').trim(), labor: $('pmLab').value };
+    if (!/^\d{5,12}$/.test(p.cedula)) { $('pmErr').textContent = 'La cédula debe tener entre 5 y 12 dígitos.'; return; }
+    if (p.nombre.split(' ').length < 2) { $('pmErr').textContent = 'Escribe al menos un apellido y un nombre.'; return; }
+    if (PER_CC.has(p.cedula)) { m.remove(); llenarFila(tr, PER_CC.get(p.cedula)); aviso('Esa cédula ya estaba en la base: se llenó la fila.'); return; }
+    f.querySelector('.ok').disabled = true;
+    const { error } = await sb.from('personal').insert(p);
+    if (error) { f.querySelector('.ok').disabled = false; $('pmErr').textContent = 'No se pudo guardar: ' + error.message; return; }
+    const ip = indexarPersona(p); PERSONAL.push(ip); PER_CC.set(p.cedula, ip);
+    m.remove(); llenarFila(tr, ip); aviso(`${p.nombre} quedó agregado a la base de personal.`);
+  };
+}
+
+function activarBuscador() {
+  const body = $('mgBody'); if (!body || body.dataset.per) return; body.dataset.per = '1';
+  body.querySelectorAll('[data-k="cc"],[data-k="nombre"]').forEach(i => i.setAttribute('autocomplete', 'off'));
+  new MutationObserver(() => body.querySelectorAll('[data-k="cc"]:not([autocomplete]),[data-k="nombre"]:not([autocomplete])').forEach(i => i.setAttribute('autocomplete', 'off'))).observe(body, { childList: true });
+  body.addEventListener('input', e => { const k = e.target.dataset?.k; if (!e.isTrusted || (k !== 'cc' && k !== 'nombre')) return; e.target.classList.remove('per-ok', 'per-no'); mostrarDrop(e.target); });
+  body.addEventListener('focusin', e => { const k = e.target.dataset?.k; if ((k === 'cc' || k === 'nombre') && e.target.value && !e.target.classList.contains('per-ok')) mostrarDrop(e.target); });
+  body.addEventListener('focusout', e => {
+    const k = e.target.dataset?.k; if (k !== 'cc' && k !== 'nombre') return;
+    setTimeout(() => { if (document.activeElement !== perInput) cerrarDrop(); }, 120);
+    if (k === 'cc') { const tr = filaDe(e.target); setTimeout(() => tr && document.body.contains(tr) && !$('perModal') && revisarCedula(tr), 150); }
+  });
+  body.addEventListener('keydown', e => {
+    if (!perDrop || e.target !== perInput) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); perSel = Math.min(perSel + 1, perOps.length - 1); marcarSel(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); perSel = Math.max(perSel - 1, 0); marcarSel(); }
+    else if (e.key === 'Enter' || (e.key === 'Tab' && perOps[perSel] !== 'nuevo' && perInput.dataset.k === 'nombre')) { e.preventDefault(); elegir(perSel); }
+    else if (e.key === 'Escape') cerrarDrop();
+  });
+  // Pegado desde Excel: completa nombre y labor por cédula
+  body.addEventListener('paste', () => setTimeout(() => [...body.rows].forEach(tr => { const c = campo(tr, 'cc')?.value.replace(/\D/g, ''); const p = c && PER_CC.get(c); if (p) { if (!campo(tr, 'nombre').value) ponerValor(campo(tr, 'nombre'), p.nombre); if (!campo(tr, 'labor').value) ponerValor(campo(tr, 'labor'), p.labor); campo(tr, 'cc').classList.add('per-ok'); } else if (c) campo(tr, 'cc').classList.add('per-no'); }), 50));
+  addEventListener('scroll', () => perInput && perDrop && mostrarDrop(perInput), true);
+}
+window.Personal = { buscar: buscarPersonas, porCedula: cc => PER_CC.get(String(cc)), recargar: cargarPersonal };

@@ -53,6 +53,7 @@ git push
 GitHub publica sola la versión nueva y los usuarios ven el aviso para actualizar.
 
 ## Qué se guarda en la base
+- **personal:** base de cédulas, nombres y labor. En *Otros destajos* al escribir el nombre (o iniciales) sale la lista de coincidencias y al elegir se llenan cédula y labor; al escribir la cédula se llenan nombre y labor. Si la cédula no existe sale un aviso con el botón **➕ Agregar a la base**.
 - **otros_destajos:** cada registro web (fecha, cédula, labor, código, valor, unidad, clave, descripción), con estado *pendiente* o *cargado a SAP*, quién lo creó y quién lo modificó por última vez.
 - **corridas:** cada descarga de TXSTA/TXTA/PLQU con su contenido y el archivo Excel de entrada (en el bucket privado `cargues`).
 - **historial:** cada creación o cambio, con los valores de antes y después, quién y cuándo.

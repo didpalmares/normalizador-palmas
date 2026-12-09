@@ -2,3 +2,4 @@
 *.txt
 !README*.txt
 .env
+SOLICITUD_DNS_SISTEMAS.md
