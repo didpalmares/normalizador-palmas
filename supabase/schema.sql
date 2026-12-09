@@ -144,6 +144,14 @@ create policy co_crea on public.corridas for insert to authenticated with check 
 drop policy if exists hi_lee on public.historial;
 create policy hi_lee on public.historial for select to authenticated using (public.es_colaborador());
 
+-- Acceso de la API a las tablas (solo usuarios con sesión; las reglas RLS de arriba deciden qué filas)
+grant usage on schema public to authenticated;
+grant select on public.colaboradores to authenticated;
+grant select, insert, update on public.otros_destajos to authenticated;
+grant select, insert on public.corridas to authenticated;
+grant select on public.historial to authenticated;
+revoke all on public.colaboradores, public.otros_destajos, public.corridas, public.historial from anon;
+
 -- ---------- Archivos de entrada (bucket privado) ----------
 insert into storage.buckets (id, name, public) values ('cargues', 'cargues', false)
 on conflict (id) do nothing;
