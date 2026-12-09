@@ -175,6 +175,7 @@ footer.pie img { height: 34px; opacity: .9; }
 .man-form .field.wide { grid-column: span 2; }
 #manBody td.num { text-align: right; font-variant-numeric: tabular-nums; }
 #manBody button { border: 0; background: none; color: #B42318; cursor: pointer; font-size: 16px; }
+#mgBody input.fijo{background:#eef2f0;color:#475569;cursor:not-allowed;font-weight:700;text-align:center}
 </style>
 </head>
 <body>
@@ -1309,7 +1310,7 @@ function normalizarOtrosDestajos(hdrIn, rowsIn) {
     if (unidad === 'DIAS') {
       if (!clave) flag('CLAVE TARIFA', `${cod} en DIAS sin CLAVE TARIFA (criterio): SAP no encuentra el valor del día en LT_OTROS_DESTAJOS_VALOR_UNITARIO`);
       else if (!CRITERIOS_DPN.includes(clave)) flag('CLAVE TARIFA', `Clave ${clave} no es un criterio con valor día (${CRITERIOS_DPN.join(', ')}): confirma que exista en LT_OTROS_DESTAJOS_VALOR_UNITARIO`);
-      if (valor > 1) flag('VALOR', `${cod} en DIAS con ${valor} días en una fecha: verifica`);
+      if (valor !== 1) { flag('VALOR', `${cod} por asistencia (DIAS) siempre es 1 día: venía ${valor} y se envía 1`); valor = 1; }
     }
     if (tipo && tipo.unidad === 'HORAS') {
       if (valor > 24) flag('VALOR', `${cod} lleva HORAS, no pesos: ${valor} horas parece un valor en COP. Revisa antes de montar`);
@@ -2060,7 +2061,10 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
   function mgPintarFila(tr) {
     const g = k => tr.querySelector(`[data-k="${k}"]`), tipo = g('tipo').value, t = MAN_TIPOS[tipo];
     g('crit').disabled = tipo !== 'DPN-DIAS';
-    if (tipo === 'DPN-DIAS' && !g('valor').value) g('valor').value = 1;
+    // Novedad por asistencia: siempre 1 día, no se puede modificar
+    const fijo = tipo === 'DPN-DIAS', vIn = g('valor');
+    if (fijo) { if (vIn.value !== '1') vIn.value = 1; vIn.readOnly = true; vIn.tabIndex = -1; vIn.title = 'Novedad por asistencia: siempre 1 día (el valor del día sale de la LT)'; vIn.classList.add('fijo'); }
+    else if (vIn.readOnly) { vIn.readOnly = false; vIn.removeAttribute('tabindex'); vIn.title = ''; vIn.classList.remove('fijo'); if (vIn.value === '1') vIn.value = ''; }
     g('valor').placeholder = t.ph;
     const v = toNum(g('valor').value);
     const est = t.tarifa && v ? `≈ ${fmtN(v * t.tarifa)}` : t.unidad === 'COP' && v ? fmtN(v) : t.unidad === 'DIAS' ? 'valor día: LT' : t.unidad === 'HECTAREAS' ? 'tarifa escalafón' : '';
@@ -2118,7 +2122,7 @@ cargarHPP([["CS01", 7.9, 239], ["CS02", 6.9, 239], ["CS03", 7, 239], ["CS04", 7.
       const g = k => String(tr.querySelector(`[data-k="${k}"]`).value || '').replace(/\s+/g, ' ').trim();
       if (!MG_COLS.some(k => !['tipo', 'crit'].includes(k) && g(k) && !(k === 'valor' && g('tipo') === 'DPN-DIAS'))) continue; // línea vacía
       const tipo = g('tipo'), t = MAN_TIPOS[tipo], crit = tipo === 'DPN-DIAS' ? g('crit') : '';
-      const fecha = toSerial(g('fecha')), cc = g('cc').replace(/\D/g, ''), val = toNum(g('valor')), err = [];
+      const fecha = toSerial(g('fecha')), cc = g('cc').replace(/\D/g, ''), val = tipo === 'DPN-DIAS' ? 1 : toNum(g('valor')), err = [];
       if (fecha == null) err.push('fecha');
       if (!cc) err.push('cédula');
       if (!g('labor')) err.push('labor');
