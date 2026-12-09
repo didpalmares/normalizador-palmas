@@ -59,3 +59,10 @@ GitHub publica sola la versión nueva y los usuarios ven el aviso para actualiza
 - **historial:** cada creación o cambio, con los valores de antes y después, quién y cuándo.
 
 La llave de `config.js` es pública: los datos quedan protegidos por el login y por los permisos de la base (solo colaboradores activos, y nadie puede borrar).
+
+
+## Arrendamiento y Descuentos
+
+- **Arrendamiento** (`ET_TCO_ARRENDAMIENTO`): una línea por persona y equipo con los días de uso. `PRODUCTID` = código (MS = MAQUINA STIHL CORTADORA DE PALMA), `VALUE` = días (quantity), GA8 = DIAS, GA9 = código. SAP paga días × valor día de `LT_ARRENDAMIENTO_VALOR_UNITARIO` (MS ≈ 9.980, tentativo; la tarifa de la web es solo para el estimado, en `TIPOS_ARR`).
+- **Descuentos** (`ET_TCO_DESCUENTOS`): una línea por artículo con valor total y número de cuotas quincenales. Se genera una transacción por cuota desde la quincena de la fecha de entrega (21 del mes anterior al 5 = Q1; 6 al 20 = Q2), con `COMPENSATIONDATE` = fecha inicial del corte. Llave `72_2_D<AAMMDDHHMMSS de creación>_<ARTÍCULO>_C<cuota>`: un descuento nuevo nunca reemplaza a otro; volver a montar el mismo archivo sí.
+- Los registros web de las dos quedan en la tabla `otros_destajos` (columna `estructura`, y `cuotas` para descuentos). Los artículos están en la tabla `articulos` y se agregan desde la web.

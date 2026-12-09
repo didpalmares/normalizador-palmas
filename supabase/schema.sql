@@ -200,3 +200,45 @@ drop trigger if exists personal_modificado on public.personal;
 create trigger personal_modificado before update on public.personal for each row execute function public.marcar_modificado();
 drop trigger if exists personal_historial on public.personal;
 create trigger personal_historial after insert or update on public.personal for each row execute function public.guardar_historial();
+
+-- ---------- Arrendamiento y Descuentos (registros web en la misma tabla) ----------
+-- estructura: otros (ET_OTROS_DESTAJOS) · arrendamiento (ET_TCO_ARRENDAMIENTO) · descuentos (ET_TCO_DESCUENTOS)
+-- Arrendamiento: cod = MS…, valor = días, unidad DIAS, clave = código de la LT.
+-- Descuentos: cod = artículo, valor = valor total, cuotas = quincenas diferidas, clave = marca de creación (AAMMDDHHMMSS, va en la llave).
+alter table public.otros_destajos add column if not exists estructura text not null default 'otros';
+alter table public.otros_destajos add column if not exists cuotas int;
+alter table public.otros_destajos drop constraint if exists otros_destajos_estructura_chk;
+alter table public.otros_destajos add constraint otros_destajos_estructura_chk check (estructura in ('otros','arrendamiento','descuentos'));
+
+-- ---------- Artículos para descuentos (PRODUCTID = código, PRODUCTNAME = nombre) ----------
+create table if not exists public.articulos (
+  id          uuid not null unique default gen_random_uuid(),
+  codigo      text primary key check (codigo ~ '^[A-Z0-9]{2,10}$'),
+  nombre      text not null,
+  activo      boolean not null default true,
+  creado_por      uuid default auth.uid(),
+  creado_email    text default (auth.jwt() ->> 'email'),
+  creado_en       timestamptz not null default now(),
+  modificado_por  uuid,
+  modificado_email text,
+  modificado_en   timestamptz not null default now()
+);
+alter table public.articulos enable row level security;
+drop policy if exists art_lee on public.articulos;
+drop policy if exists art_crea on public.articulos;
+drop policy if exists art_edita on public.articulos;
+create policy art_lee   on public.articulos for select to authenticated using (public.es_colaborador());
+create policy art_crea  on public.articulos for insert to authenticated with check (public.es_colaborador());
+create policy art_edita on public.articulos for update to authenticated using (public.es_colaborador()) with check (public.es_colaborador());
+grant select, insert, update on public.articulos to authenticated;
+revoke all on public.articulos from anon;
+drop trigger if exists articulos_modificado on public.articulos;
+create trigger articulos_modificado before update on public.articulos for each row execute function public.marcar_modificado();
+drop trigger if exists articulos_historial on public.articulos;
+create trigger articulos_historial after insert or update on public.articulos for each row execute function public.guardar_historial();
+insert into public.articulos (codigo, nombre) values
+  ('MAC','MACHETE'),('PLI','PIEDRA LIMA'),('FMA','FUNDA DE MACHETE'),('PEI','PEINILLA'),('CHU','CHUZO'),('ROD','RODAMIENTO'),('TEX','TEXTIL')
+on conflict (codigo) do nothing;
+do $$ begin
+  alter publication supabase_realtime add table public.articulos;
+exception when others then null; end $$;

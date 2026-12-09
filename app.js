@@ -164,7 +164,7 @@ async function entrar(user) {
   await listoNormalizador();
   await cargarPendientes(true);
   suscribir();
-  await cargarPersonal(); suscribirPersonal(); activarBuscador();
+  await cargarPersonal(); suscribirPersonal(); activarBuscador(); cargarArticulos();
   estado(($('nbEstado')?.textContent || 'Conectado') + ` · ${fmt(PERSONAL.length)} personas en la base`);
 }
 const listoNormalizador = () => new Promise(r => window.Normalizador ? r() : document.addEventListener('normalizador-listo', r, { once: true }));
@@ -179,9 +179,9 @@ const serialAISO = f => {
   return new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
 };
 const aFila = m => ({ id: m.id, fecha: serialAISO(m.fecha), cc: Number(m.cc), nombre: m.nombre || null, labor: m.labor, cod: m.cod, valor: Number(m.valor),
-  unidad: m.unidad || 'COP', clave: m.clave || null, descripcion: m.desc || null, concepto: m.conc || null });
-const aManual = r => ({ id: r.id, fecha: r.fecha, cc: Number(r.cc), nombre: r.nombre || '', labor: r.labor, cod: r.cod, valor: Number(r.valor), unidad: r.unidad, clave: r.clave || '', desc: r.descripcion || '', conc: r.concepto || '' });
-const firma = f => JSON.stringify([f.fecha, f.cc, f.nombre, f.labor, f.cod, f.valor, f.unidad, f.clave, f.descripcion, f.concepto]);
+  unidad: m.unidad || 'COP', clave: m.clave || null, descripcion: m.desc || null, concepto: m.conc || null, estructura: m.est || 'otros', cuotas: m.cuotas == null || m.cuotas === '' ? null : Number(m.cuotas) });
+const aManual = r => ({ id: r.id, fecha: r.fecha, cc: Number(r.cc), nombre: r.nombre || '', labor: r.labor, cod: r.cod, valor: Number(r.valor), unidad: r.unidad, clave: r.clave || '', desc: r.descripcion || '', conc: r.concepto || '', est: r.estructura || 'otros', ...(r.cuotas != null ? { cuotas: Number(r.cuotas) } : {}) });
+const firma = f => JSON.stringify([f.fecha, f.cc, f.nombre, f.labor, f.cod, f.valor, f.unidad, f.clave, f.descripcion, f.concepto, f.estructura, f.cuotas]);
 let SNAP = new Map(), sincronizando = false, pendienteSync = null, ultimaEscritura = 0;
 
 async function cargarPendientes(primera = false) {
@@ -271,7 +271,7 @@ async function registrarCorrida(c) {
 }
 
 /* ---------- histórico ---------- */
-const LABORES = { aplicadores: 'Aplicadores', mantenimiento: 'Mantenimiento', sanidad: 'Sanidad', otros: 'Otros destajos', cosecha: 'Cosecha' };
+const LABORES = { aplicadores: 'Aplicadores', cosecha: 'Cosecha', mantenimiento: 'Mantenimiento', sanidad: 'Sanidad', otros: 'Otros destajos', arrendamiento: 'Arrendamiento', descuentos: 'Descuentos' };
 function bajar(nombre, data) {
   const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/plain;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
@@ -280,7 +280,7 @@ function bajar(nombre, data) {
 function abrirHistorico(tab = 'corridas') {
   $('nbHist')?.remove();
   document.body.insertAdjacentHTML('beforeend', `<div id="nbHist" role="dialog" aria-modal="true" aria-label="Histórico"><div class="box">
-    <div class="top"><h2>🕘 Histórico</h2><div class="tabs"><button type="button" data-t="corridas">Corridas y descargas</button> <button type="button" data-t="registros">Registros web de otros destajos</button></div><button type="button" class="btn ghost sm" id="nbCerrar">Cerrar ✕</button></div>
+    <div class="top"><h2>🕘 Histórico</h2><div class="tabs"><button type="button" data-t="corridas">Corridas y descargas</button> <button type="button" data-t="registros">Registros web (otros destajos, arrendamiento, descuentos)</button></div><button type="button" class="btn ghost sm" id="nbCerrar">Cerrar ✕</button></div>
     <div id="nbCont"></div></div></div>`);
   $('nbCerrar').onclick = () => $('nbHist').remove();
   $('nbHist').addEventListener('click', e => { if (e.target.id === 'nbHist') $('nbHist').remove(); });
@@ -346,7 +346,7 @@ async function accionCorrida(id, a, r) {
 async function verRegistros() {
   const c = $('nbCont');
   c.innerHTML = `<div class="fil"><input id="hrTxt" placeholder="Cédula o nombre"><select id="hrEst"><option value="todos">Todos</option><option value="pendiente">Pendientes</option><option value="exportado">Cargados a SAP</option><option value="eliminado">Eliminados</option></select>
-    <select id="hrCod"><option value="">Todos los códigos</option><option>DPN</option><option>DPH5</option><option>DPH7</option><option>DPHAAP</option></select>
+    <select id="hrCod"><option value="">Todos los códigos</option><option>DPN</option><option>DPH5</option><option>DPH7</option><option>DPHAAP</option><option>MS</option></select>
     <input type="date" id="hrDesde" title="Fecha desde"><input type="date" id="hrHasta" title="Fecha hasta"><button type="button" class="btn sm" id="hrIr">Buscar</button></div><div id="hrRes" class="hint">Cargando…</div>`;
   const buscar = async () => {
     let q = sb.from('otros_destajos').select('*').order('fecha', { ascending: false }).order('cc').limit(1000);
@@ -361,7 +361,7 @@ async function verRegistros() {
     if (error) { $('hrRes').textContent = 'Error: ' + error.message; return; }
     $('hrRes').innerHTML = !data.length ? 'No hay registros con esos filtros.' : `<div class="hint" style="margin-bottom:6px">${fmt(data.length)} registro(s)${data.length === 1000 ? ' (máximo 1.000; afina los filtros)' : ''}</div><table><thead><tr><th>Fecha</th><th>Cédula</th><th>Nombre</th><th>Labor</th><th>Cód.</th><th class="n">Valor</th><th>Unidad</th><th>Clave</th><th>Descripción</th><th>Estado</th><th>Creado</th><th>Modificado</th><th>Acciones</th></tr></thead><tbody>${data.map(r => {
       const st = r.eliminado ? 'eliminado' : r.estado;
-      return `<tr><td>${esc(r.fecha)}</td><td>${r.cc}</td><td>${esc(r.nombre)}</td><td>${esc(r.labor)}</td><td>${esc(r.cod)}</td><td class="n">${fmt(r.valor, 2)}</td><td>${esc(r.unidad)}</td><td>${esc(r.clave)}</td><td>${esc(r.descripcion)}</td>
+      return `<tr><td>${esc(r.fecha)}</td><td>${r.cc}</td><td>${esc(r.nombre)}</td><td>${esc(r.labor)}</td><td>${r.estructura && r.estructura !== 'otros' ? `<span class="hint">${LABORES[r.estructura] || r.estructura}</span><br>` : ''}${esc(r.cod)}${r.cuotas ? ` <span class="hint">· ${r.cuotas} cuotas</span>` : ''}</td><td class="n">${fmt(r.valor, 2)}</td><td>${esc(r.unidad)}</td><td>${esc(r.clave)}</td><td>${esc(r.descripcion)}</td>
       <td><span class="chip ${st}">${st === 'exportado' ? 'cargado a SAP' : st}</span></td><td>${esc(r.creado_email)}<br><span class="hint">${fechaHora(r.creado_en)}</span></td><td>${esc(r.modificado_email || '')}<br><span class="hint">${fechaHora(r.modificado_en)}</span></td>
       <td class="acc" data-id="${r.id}"><button data-a="editar">✎ Editar</button>${st !== 'pendiente' ? `<button data-a="reactivar">↺ ${st === 'eliminado' ? 'Restaurar' : 'Retomar'}</button>` : ''}<button data-a="cambios">Cambios</button></td></tr><tr hidden data-cambios="${r.id}"><td colspan="13" class="cambios"></td></tr>`;
     }).join('')}</tbody></table>`;
@@ -439,8 +439,8 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #perDrop .op b{font-weight:600;color:#1f2d27}#perDrop .op small{color:#5b6b64;white-space:nowrap}
 #perDrop .op.sel,#perDrop .op:hover{background:#e8f3ee}
 #perDrop .vacio{padding:8px 10px;color:#7a8a83}#perDrop .add{color:#1d6b4f;font-weight:700}
-#mgBody input.per-no{border-color:#dc2626 !important;background:#fef2f2 !important}
-#mgBody input.per-ok{border-color:#16a34a !important}
+.per-grid input.per-no{border-color:#dc2626 !important;background:#fef2f2 !important}
+.per-grid input.per-ok{border-color:#16a34a !important}
 #perAviso{position:fixed;right:18px;bottom:18px;z-index:9500;background:#fff7ed;border:1px solid #fdba74;color:#7c2d12;border-radius:12px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,.15);max-width:380px;font-size:13px}
 #perAviso button{margin:8px 8px 0 0;padding:6px 12px;border-radius:8px;border:0;cursor:pointer;font:inherit;font-weight:600}
 #perAviso .si{background:#1d6b4f;color:#fff}#perAviso .no{background:#f1f5f9;color:#334155}
@@ -456,7 +456,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 </style>`);
 
 let perDrop = null, perSel = 0, perInput = null, perOps = [];
-const filaDe = el => el?.closest?.('#mgBody tr');
+const filaDe = el => el?.closest?.('.per-grid tr');
 const campo = (tr, k) => tr.querySelector(`[data-k="${k}"]`);
 function ponerValor(el, v) { if (!el) return; el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
 function cerrarDrop() { perDrop?.remove(); perDrop = null; perOps = []; }
@@ -537,8 +537,9 @@ function abrirAgregar(tr) {
   };
 }
 
-function activarBuscador() {
-  const body = $('mgBody'); if (!body || body.dataset.per) return; body.dataset.per = '1';
+function activarBuscador() { document.querySelectorAll('.per-grid').forEach(activarBuscadorEn); }
+function activarBuscadorEn(body) {
+  if (!body || body.dataset.per) return; body.dataset.per = '1';
   body.querySelectorAll('[data-k="cc"],[data-k="nombre"]').forEach(i => i.setAttribute('autocomplete', 'off'));
   new MutationObserver(() => body.querySelectorAll('[data-k="cc"]:not([autocomplete]),[data-k="nombre"]:not([autocomplete])').forEach(i => i.setAttribute('autocomplete', 'off'))).observe(body, { childList: true });
   body.addEventListener('input', e => { const k = e.target.dataset?.k; if (!e.isTrusted || (k !== 'cc' && k !== 'nombre')) return; e.target.classList.remove('per-ok', 'per-no'); mostrarDrop(e.target); });
@@ -557,6 +558,13 @@ function activarBuscador() {
   });
   // Pegado desde Excel: completa nombre y labor por cédula
   body.addEventListener('paste', () => setTimeout(() => [...body.rows].forEach(tr => { const c = campo(tr, 'cc')?.value.replace(/\D/g, ''); const p = c && PER_CC.get(c); if (p) { if (!campo(tr, 'nombre').value) ponerValor(campo(tr, 'nombre'), p.nombre); if (!campo(tr, 'labor').value) ponerValor(campo(tr, 'labor'), p.labor); campo(tr, 'cc').classList.add('per-ok'); } else if (c) campo(tr, 'cc').classList.add('per-no'); }), 50));
-  addEventListener('scroll', () => perInput && perDrop && mostrarDrop(perInput), true);
+  if (!window.__perScroll) { window.__perScroll = 1; addEventListener('scroll', () => perInput && perDrop && mostrarDrop(perInput), true); }
 }
+/* ---------- artículos para descuentos (tabla articulos) ---------- */
+async function cargarArticulos() {
+  const { data, error } = await sb.from('articulos').select('codigo,nombre').eq('activo', true);
+  if (error) { console.warn('articulos', error.message); return; }
+  window.Normalizador?.setArticulos?.(Object.fromEntries(data.map(a => [a.codigo, a.nombre])));
+}
+window.Nube.agregarArticulo = async (codigo, nombre) => { const { error } = await sb.from('articulos').insert({ codigo, nombre }); if (error) throw error; };
 window.Personal = { buscar: buscarPersonas, porCedula: cc => PER_CC.get(String(cc)), recargar: cargarPersonal };
