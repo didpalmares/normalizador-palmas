@@ -13,14 +13,36 @@ const aviso = msg => { const t = $('toast'); if (!t) return alert(msg); t.textCo
 
 /* ---------- estilos de la capa ---------- */
 document.head.insertAdjacentHTML('beforeend', `<style>
-#nbLogin{position:fixed;inset:0;z-index:9999;background:linear-gradient(135deg,#0f3b2e,#1F4E78);display:flex;align-items:center;justify-content:center;padding:16px}
-#nbLogin form{background:#fff;border-radius:14px;padding:28px 26px;width:100%;max-width:380px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-family:inherit}
-#nbLogin h2{margin:0 0 4px;font-size:20px;color:#1F4E78}#nbLogin p{margin:0 0 16px;color:#475569;font-size:13px}
-#nbLogin label{display:block;font-size:12px;font-weight:600;margin:10px 0 4px;color:#334155}
-#nbLogin input{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
-#nbLogin button{width:100%;margin-top:16px;padding:10px;border:0;border-radius:8px;background:#1F4E78;color:#fff;font-weight:600;cursor:pointer;font:inherit}
-#nbLogin .lnk{background:none;color:#1F4E78;margin-top:8px;padding:4px;font-weight:500;text-decoration:underline}
-#nbLogin .err{color:#b91c1c;font-size:12px;margin-top:10px;min-height:16px}
+#nbLogin{position:fixed;inset:0;z-index:9999;display:grid;grid-template-columns:1.15fr 1fr;background:#f4f7f5;font-family:inherit;overflow:auto}
+#nbLogin .lg-side{position:relative;overflow:hidden;color:#fff;padding:48px 56px;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(1200px 600px at 10% 0%,#1d6b4f 0%,transparent 60%),linear-gradient(160deg,#0d3b2c 0%,#12503b 45%,#1F4E78 100%)}
+#nbLogin .lg-side svg.palm{position:absolute;right:-40px;bottom:-30px;width:520px;opacity:.13;pointer-events:none}
+#nbLogin .lg-brand{display:flex;align-items:center;gap:14px;position:relative}
+#nbLogin .lg-brand .chip{background:#fff;border-radius:14px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+#nbLogin .lg-brand img{height:46px;display:block}
+#nbLogin .lg-hero{position:relative;max-width:520px}
+#nbLogin .lg-kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#a7e3c4;font-weight:700}
+#nbLogin .lg-hero h1{font-size:34px;line-height:1.1;margin:10px 0 14px;font-weight:800}
+#nbLogin .lg-hero p{color:#d6e9df;font-size:15px;line-height:1.55;margin:0 0 22px}
+#nbLogin .lg-labs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+#nbLogin .lg-labs span{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:600}
+#nbLogin .lg-feat{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+#nbLogin .lg-feat div{background:rgba(0,0,0,.16);border-radius:12px;padding:12px}
+#nbLogin .lg-feat b{display:block;font-size:13px;margin-bottom:3px}#nbLogin .lg-feat small{color:#cfe3d8;font-size:12px;line-height:1.4}
+#nbLogin .lg-foot{position:relative;font-size:12px;color:#b9d4c6}
+#nbLogin .lg-main{display:flex;align-items:center;justify-content:center;padding:32px 20px}
+#nbLogin form{background:#fff;border-radius:18px;padding:34px 32px;width:100%;max-width:400px;box-shadow:0 24px 60px rgba(15,59,46,.14);border:1px solid #e3ece7}
+#nbLogin .lg-brand .x{font-size:22px;color:#a7e3c4;font-weight:300}#nbLogin .lg-brand .sap img{height:34px}
+#nbLogin .lg-minis{display:none;align-items:center;justify-content:center;gap:16px;margin-bottom:16px}#nbLogin .lg-mini{height:38px}
+#nbLogin h2{margin:0 0 6px;font-size:23px;color:#0f3b2e;font-weight:800}#nbLogin p{margin:0 0 20px;color:#5b6b64;font-size:13.5px}
+#nbLogin label{display:block;font-size:12px;font-weight:700;margin:12px 0 5px;color:#2f3e38}
+#nbLogin input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #cfdcd5;border-radius:10px;font:inherit;background:#fbfdfc;transition:border-color .15s,box-shadow .15s}
+#nbLogin input:focus{outline:none;border-color:#1d6b4f;box-shadow:0 0 0 3px rgba(29,107,79,.15)}
+#nbLogin button{width:100%;margin-top:20px;padding:12px;border:0;border-radius:10px;background:linear-gradient(135deg,#1d6b4f,#1F4E78);color:#fff;font-weight:700;cursor:pointer;font:inherit;font-weight:700;box-shadow:0 8px 20px rgba(29,107,79,.25)}
+#nbLogin button:hover{filter:brightness(1.07)}
+#nbLogin .lnk{background:none;box-shadow:none;color:#1d6b4f;margin-top:10px;padding:4px;font-weight:600}
+#nbLogin .err{color:#b91c1c;font-size:12.5px;margin-top:12px;min-height:16px;text-align:center}
+#nbLogin .lg-sec{display:flex;align-items:center;gap:6px;justify-content:center;margin-top:14px;font-size:11.5px;color:#7a8a83}
+@media (max-width:860px){#nbLogin{grid-template-columns:1fr}#nbLogin .lg-side{display:none}#nbLogin .lg-minis{display:flex}}
 #nbBar{position:sticky;top:0;z-index:50;display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:6px 14px;background:#0f3b2e;color:#e2e8f0;font-size:12px}
 #nbBar button{background:#ffffff1a;color:#fff;border:1px solid #ffffff40;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
 #nbBar .estado{margin-right:auto;opacity:.85}
@@ -67,16 +89,37 @@ let USUARIO = null;
 /* ---------- login ---------- */
 function pantallaLogin(modo = 'entrar', msg = '') {
   $('nbLogin')?.remove();
-  const titulos = { entrar: ['Normalizador de labores', 'Ingresa con tu correo y contraseña de colaborador.'], olvido: ['Recuperar contraseña', 'Te enviamos un enlace a tu correo para crear una contraseña nueva.'], nueva: ['Crea tu contraseña', 'Escribe la contraseña con la que vas a ingresar.'] };
+  const titulos = { entrar: ['Ingresar', 'Normalizador de labores a SAP Incentive Management (IM). Ingresa con tu correo y contraseña de colaborador.'], olvido: ['Recuperar contraseña', 'Te enviamos un enlace a tu correo para crear una contraseña nueva.'], nueva: ['Crea tu contraseña', 'Escribe la contraseña con la que vas a ingresar.'] };
   const [t, s] = titulos[modo];
-  document.body.insertAdjacentHTML('beforeend', `<div id="nbLogin"><form autocomplete="on">
+  const logo = document.querySelector('img[alt="Palmas de Tumaco"]')?.src || '';
+  const logoSap = document.querySelector('img[alt="SAP"]')?.src || '';
+  const palma = `<svg class="palm" viewBox="0 0 400 420" aria-hidden="true"><g fill="#fff"><path d="M196 420c4-110 2-190 10-250h10c6 60 4 140 8 250z"/><path d="M210 170c-40-60-110-80-180-60 70-10 130 20 170 70zM212 168c30-70 100-110 180-100-80 0-140 40-170 105zM208 172c-60-20-130 10-170 70 50-50 110-70 166-60zM214 170c60-30 130-10 176 50-56-40-116-56-172-40zM210 166c-10-60-50-110-100-130 40 30 70 80 90 135zM212 166c20-60 70-100 130-110-50 20-95 60-120 115z"/></g></svg>`;
+  document.body.insertAdjacentHTML('beforeend', `<div id="nbLogin">
+    <aside class="lg-side">${palma}
+      <div class="lg-brand">${logo ? `<div class="chip"><img src="${logo}" alt="Palmas de Tumaco"></div>` : ''}${logoSap ? `<span class="x">×</span><div class="chip sap"><img src="${logoSap}" alt="SAP"></div>` : ''}</div>
+      <div class="lg-hero">
+        <div class="lg-kicker">Palmas de Tumaco · TCO6</div>
+        <h1>Normalizador de labores a SAP Incentive Management (IM)</h1>
+        <p>Sube el cargue de campo, valida y obtén en segundos el normalizado, los TXSTA/TXTA y el PLQU listos para SAP.</p>
+        <div class="lg-labs"><span>Aplicadores</span><span>Mantenimiento</span><span>Sanidad</span><span>Otros destajos</span><span>Cosecha</span></div>
+        <div class="lg-feat">
+          <div><b>Valida</b><small>Horas, traslapes, lotes y llaves 72_2</small></div>
+          <div><b>Exporta</b><small>TXSTA, TXTA y PLQU con formato SAP</small></div>
+          <div><b>Histórico</b><small>Edita o retoma cualquier registro</small></div>
+        </div>
+      </div>
+      <div class="lg-foot">Palmas de Tumaco · Ingeniería de Datos</div>
+    </aside>
+    <main class="lg-main"><form autocomplete="on">
+    <div class="lg-minis">${logo ? `<img class="lg-mini" src="${logo}" alt="Palmas de Tumaco">` : ''}${logoSap ? `<img class="lg-mini" src="${logoSap}" alt="SAP">` : ''}</div>
     <h2>${t}</h2><p>${s}</p>
     ${modo !== 'nueva' ? `<label for="nbEmail">Correo</label><input id="nbEmail" type="email" autocomplete="username" required>` : ''}
     ${modo !== 'olvido' ? `<label for="nbPass">Contraseña</label><input id="nbPass" type="password" autocomplete="${modo === 'nueva' ? 'new-password' : 'current-password'}" minlength="8" required>` : ''}
     ${modo === 'nueva' ? `<label for="nbPass2">Repite la contraseña</label><input id="nbPass2" type="password" autocomplete="new-password" minlength="8" required>` : ''}
     <button type="submit">${modo === 'entrar' ? 'Ingresar' : modo === 'olvido' ? 'Enviar enlace' : 'Guardar contraseña'}</button>
     ${modo === 'entrar' ? `<button type="button" class="lnk" id="nbOlvido">¿Olvidaste tu contraseña?</button>` : modo === 'olvido' ? `<button type="button" class="lnk" id="nbVolver">Volver</button>` : ''}
-    <div class="err" id="nbErr">${esc(msg)}</div></form></div>`);
+    <div class="err" id="nbErr">${esc(msg)}</div>
+    <div class="lg-sec">🔒 Acceso solo para colaboradores autorizados</div></form></main></div>`);
   const f = $('nbLogin').querySelector('form'), err = $('nbErr');
   $('nbOlvido') && ($('nbOlvido').onclick = () => pantallaLogin('olvido'));
   $('nbVolver') && ($('nbVolver').onclick = () => pantallaLogin('entrar'));
