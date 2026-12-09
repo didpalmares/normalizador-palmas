@@ -1,0 +1,351 @@
+/* Normalizador de labores · capa de nube
+   Login de colaboradores, registros web compartidos, histórico de corridas y de cambios (Supabase),
+   y aviso de versión nueva publicada en GitHub Pages. */
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const CFG = window.APP_CONFIG || {};
+const VERSION = window.APP_VERSION || '';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n, d = 0) => Number(n || 0).toLocaleString('es-CO', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fechaHora = s => s ? new Date(s).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : '';
+const aviso = msg => { const t = $('toast'); if (!t) return alert(msg); t.textContent = msg; t.hidden = false; clearTimeout(aviso._t); aviso._t = setTimeout(() => t.hidden = true, 4500); };
+
+/* ---------- estilos de la capa ---------- */
+document.head.insertAdjacentHTML('beforeend', `<style>
+#nbLogin{position:fixed;inset:0;z-index:9999;background:linear-gradient(135deg,#0f3b2e,#1F4E78);display:flex;align-items:center;justify-content:center;padding:16px}
+#nbLogin form{background:#fff;border-radius:14px;padding:28px 26px;width:100%;max-width:380px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-family:inherit}
+#nbLogin h2{margin:0 0 4px;font-size:20px;color:#1F4E78}#nbLogin p{margin:0 0 16px;color:#475569;font-size:13px}
+#nbLogin label{display:block;font-size:12px;font-weight:600;margin:10px 0 4px;color:#334155}
+#nbLogin input{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
+#nbLogin button{width:100%;margin-top:16px;padding:10px;border:0;border-radius:8px;background:#1F4E78;color:#fff;font-weight:600;cursor:pointer;font:inherit}
+#nbLogin .lnk{background:none;color:#1F4E78;margin-top:8px;padding:4px;font-weight:500;text-decoration:underline}
+#nbLogin .err{color:#b91c1c;font-size:12px;margin-top:10px;min-height:16px}
+#nbBar{position:sticky;top:0;z-index:50;display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:6px 14px;background:#0f3b2e;color:#e2e8f0;font-size:12px}
+#nbBar button{background:#ffffff1a;color:#fff;border:1px solid #ffffff40;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+#nbBar .estado{margin-right:auto;opacity:.85}
+#nbNueva{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9998;background:#1F4E78;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px}
+#nbNueva button{margin-left:10px;background:#fff;color:#1F4E78;border:0;border-radius:6px;padding:5px 10px;font-weight:600;cursor:pointer}
+#nbHist{position:fixed;inset:0;z-index:9990;background:rgba(15,23,42,.55);display:flex;justify-content:center;align-items:flex-start;padding:24px 12px;overflow:auto}
+#nbHist .box{background:#fff;border-radius:12px;width:100%;max-width:1250px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+#nbHist .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#nbHist h2{margin:0;font-size:19px;color:#1F4E78;margin-right:auto}
+#nbHist .tabs button{border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit}
+#nbHist .tabs button.on{background:#1F4E78;color:#fff;border-color:#1F4E78}
+#nbHist .fil{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#nbHist .fil input,#nbHist .fil select{padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font:inherit}
+#nbHist table{width:100%;border-collapse:collapse;font-size:12.5px}#nbHist th,#nbHist td{border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:left;vertical-align:top}
+#nbHist th{background:#f1f5f9;position:sticky;top:0}#nbHist td.n{text-align:right}
+#nbHist .acc button{font-size:11.5px;margin:1px;padding:3px 7px;border:1px solid #cbd5e1;background:#fff;border-radius:5px;cursor:pointer}
+#nbHist .chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;background:#e2e8f0}
+#nbHist .chip.pendiente{background:#fef3c7}#nbHist .chip.exportado{background:#dcfce7}#nbHist .chip.eliminado{background:#fee2e2}
+#nbHist .cambios{background:#f8fafc;font-family:Consolas,monospace;font-size:11.5px;white-space:pre-wrap}
+</style>`);
+
+/* ---------- aviso de versión nueva (GitHub Pages) ---------- */
+async function revisarVersion() {
+  if (!VERSION || VERSION.startsWith('__')) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const v = (await r.json()).version;
+    if (v && v !== VERSION && !$('nbNueva')) {
+      document.body.insertAdjacentHTML('beforeend', `<div id="nbNueva">Hay una versión nueva del normalizador.<button type="button">Actualizar</button></div>`);
+      $('nbNueva').querySelector('button').onclick = () => location.reload();
+    }
+  } catch (e) {}
+}
+revisarVersion(); setInterval(revisarVersion, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
+
+/* ---------- sin configuración: modo local ---------- */
+if (!CFG.supabaseUrl || !CFG.supabaseAnonKey || CFG.supabaseUrl.includes('TU-PROYECTO')) {
+  document.body.insertAdjacentHTML('afterbegin', `<div id="nbBar"><span class="estado">⚠ Modo local: falta configurar la base de datos (config.js). Los registros solo se guardan en este navegador.</span></div>`);
+  throw new Error('Sin configuración de Supabase: modo local');
+}
+
+const sb = createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+let USUARIO = null;
+
+/* ---------- login ---------- */
+function pantallaLogin(modo = 'entrar', msg = '') {
+  $('nbLogin')?.remove();
+  const titulos = { entrar: ['Normalizador de labores', 'Ingresa con tu correo y contraseña de colaborador.'], olvido: ['Recuperar contraseña', 'Te enviamos un enlace a tu correo para crear una contraseña nueva.'], nueva: ['Crea tu contraseña', 'Escribe la contraseña con la que vas a ingresar.'] };
+  const [t, s] = titulos[modo];
+  document.body.insertAdjacentHTML('beforeend', `<div id="nbLogin"><form autocomplete="on">
+    <h2>${t}</h2><p>${s}</p>
+    ${modo !== 'nueva' ? `<label for="nbEmail">Correo</label><input id="nbEmail" type="email" autocomplete="username" required>` : ''}
+    ${modo !== 'olvido' ? `<label for="nbPass">Contraseña</label><input id="nbPass" type="password" autocomplete="${modo === 'nueva' ? 'new-password' : 'current-password'}" minlength="8" required>` : ''}
+    ${modo === 'nueva' ? `<label for="nbPass2">Repite la contraseña</label><input id="nbPass2" type="password" autocomplete="new-password" minlength="8" required>` : ''}
+    <button type="submit">${modo === 'entrar' ? 'Ingresar' : modo === 'olvido' ? 'Enviar enlace' : 'Guardar contraseña'}</button>
+    ${modo === 'entrar' ? `<button type="button" class="lnk" id="nbOlvido">¿Olvidaste tu contraseña?</button>` : modo === 'olvido' ? `<button type="button" class="lnk" id="nbVolver">Volver</button>` : ''}
+    <div class="err" id="nbErr">${esc(msg)}</div></form></div>`);
+  const f = $('nbLogin').querySelector('form'), err = $('nbErr');
+  $('nbOlvido') && ($('nbOlvido').onclick = () => pantallaLogin('olvido'));
+  $('nbVolver') && ($('nbVolver').onclick = () => pantallaLogin('entrar'));
+  f.onsubmit = async e => {
+    e.preventDefault(); err.textContent = 'Un momento…'; err.style.color = '#475569';
+    const fallo = m => { err.textContent = m; err.style.color = '#b91c1c'; };
+    if (modo === 'entrar') {
+      const { error } = await sb.auth.signInWithPassword({ email: $('nbEmail').value.trim(), password: $('nbPass').value });
+      if (error) return fallo(error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : error.message);
+    } else if (modo === 'olvido') {
+      const { error } = await sb.auth.resetPasswordForEmail($('nbEmail').value.trim(), { redirectTo: location.origin + location.pathname });
+      if (error) return fallo(error.message);
+      err.style.color = '#15803d'; err.textContent = 'Listo: revisa tu correo y abre el enlace.';
+    } else {
+      if ($('nbPass').value !== $('nbPass2').value) return fallo('Las contraseñas no coinciden.');
+      const { error } = await sb.auth.updateUser({ password: $('nbPass').value });
+      if (error) return fallo(error.message);
+      history.replaceState(null, '', location.pathname);
+      $('nbLogin').remove(); aviso('Contraseña guardada.');
+    }
+  };
+}
+const hashTipo = new URLSearchParams(location.hash.slice(1)).get('type');
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'PASSWORD_RECOVERY') { pantallaLogin('nueva'); return; }
+  // Diferido: no se deben hacer otras llamadas a Supabase dentro de este callback
+  if (session?.user) { if (!USUARIO || USUARIO.id !== session.user.id) { USUARIO = session.user; setTimeout(() => entrar(session.user), 0); } }
+  else if (ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') setTimeout(salirUI, 0);
+});
+
+function salirUI() { USUARIO = null; $('nbBar')?.remove(); $('nbHist')?.remove(); pantallaLogin('entrar'); }
+
+async function entrar(user) {
+  USUARIO = user;
+  const { data: ok, error } = await sb.rpc('es_colaborador');
+  if (error || !ok) { await sb.auth.signOut(); pantallaLogin('entrar', 'Tu correo no está autorizado como colaborador. Pide acceso al administrador.'); return; }
+  if (hashTipo === 'invite' || hashTipo === 'recovery') pantallaLogin('nueva'); else $('nbLogin')?.remove();
+  $('nbBar')?.remove();
+  document.body.insertAdjacentHTML('afterbegin', `<div id="nbBar"><span class="estado" id="nbEstado">Conectado</span><span>👤 ${esc(user.email)}</span><button type="button" id="nbBHist">🕘 Histórico</button><button type="button" id="nbSalir">Salir</button></div>`);
+  $('nbSalir').onclick = () => sb.auth.signOut();
+  $('nbBHist').onclick = () => abrirHistorico();
+  await listoNormalizador();
+  await cargarPendientes(true);
+  suscribir();
+}
+const listoNormalizador = () => new Promise(r => window.Normalizador ? r() : document.addEventListener('normalizador-listo', r, { once: true }));
+const estado = t => { if ($('nbEstado')) $('nbEstado').textContent = t; };
+
+/* ---------- registros web de otros destajos ---------- */
+const serialAISO = f => {
+  if (f == null || f === '') return null;
+  if (typeof f === 'string' && /^\d{4}-\d{2}-\d{2}/.test(f)) return f.slice(0, 10);
+  if (typeof f === 'string' && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(f)) { const [d, m, y] = f.split('/'); return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }
+  const n = Number(f); if (!isFinite(n)) return null;
+  return new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
+};
+const aFila = m => ({ id: m.id, fecha: serialAISO(m.fecha), cc: Number(m.cc), nombre: m.nombre || null, labor: m.labor, cod: m.cod, valor: Number(m.valor),
+  unidad: m.unidad || 'COP', clave: m.clave || null, descripcion: m.desc || null, concepto: m.conc || null });
+const aManual = r => ({ id: r.id, fecha: r.fecha, cc: Number(r.cc), nombre: r.nombre || '', labor: r.labor, cod: r.cod, valor: Number(r.valor), unidad: r.unidad, clave: r.clave || '', desc: r.descripcion || '', conc: r.concepto || '' });
+const firma = f => JSON.stringify([f.fecha, f.cc, f.nombre, f.labor, f.cod, f.valor, f.unidad, f.clave, f.descripcion, f.concepto]);
+let SNAP = new Map(), sincronizando = false, pendienteSync = null, ultimaEscritura = 0;
+
+async function cargarPendientes(primera = false) {
+  estado('Cargando registros…');
+  const { data, error } = await sb.from('otros_destajos').select('*').eq('estado', 'pendiente').eq('eliminado', false).order('fecha').limit(5000);
+  if (error) { estado('⚠ No se pudieron cargar los registros: ' + error.message); return; }
+  SNAP = new Map(data.map(r => [r.id, firma(aFila(aManual(r)))]));
+  let lista = data.map(aManual);
+  if (primera) {
+    const ids = new Set(data.map(r => r.id));
+    const locales = window.Normalizador.getManual().filter(m => !ids.has(m.id) && !localStorage.getItem('nube-subido-' + m.id));
+    if (locales.length && confirm(`Hay ${locales.length} registro(s) web guardados solo en este equipo. ¿Subirlos a la base para que queden en el histórico?`)) {
+      const { error: e2 } = await sb.from('otros_destajos').upsert(locales.map(aFila));
+      if (e2) aviso('No se pudieron subir: ' + e2.message);
+      else { locales.forEach(m => SNAP.set(m.id, firma(aFila(m)))); lista = lista.concat(locales); }
+    }
+  }
+  window.Normalizador.setManual(lista);
+  estado(`Conectado · ${fmt(lista.length)} registro(s) web pendientes`);
+}
+
+window.Nube = {
+  guardarManual(lista) {
+    if (!USUARIO) return;
+    clearTimeout(pendienteSync); pendienteSync = setTimeout(() => sincronizar(lista.slice()), 500);
+  },
+  registrarCorrida,
+};
+
+async function sincronizar(lista) {
+  if (sincronizando) { pendienteSync = setTimeout(() => sincronizar(window.Normalizador.getManual()), 600); return; }
+  sincronizando = true; estado('Guardando…');
+  try {
+    const actuales = new Map(lista.map(m => [m.id, aFila(m)]));
+    const cambios = [...actuales.values()].filter(f => SNAP.get(f.id) !== firma(f));
+    const quitados = [...SNAP.keys()].filter(id => !actuales.has(id));
+    if (cambios.length) {
+      const nuevos = cambios.filter(f => !SNAP.has(f.id)), editados = cambios.filter(f => SNAP.has(f.id));
+      if (nuevos.length) { const { error } = await sb.from('otros_destajos').insert(nuevos.map(f => ({ ...f, estado: 'pendiente' }))); if (error) throw error; }
+      for (const f of editados) { const { error } = await sb.from('otros_destajos').update({ ...f, estado: 'pendiente' }).eq('id', f.id); if (error) throw error; }
+    }
+    if (quitados.length) { const { error } = await sb.from('otros_destajos').update({ eliminado: true }).in('id', quitados); if (error) throw error; }
+    cambios.forEach(f => { SNAP.set(f.id, firma(f)); localStorage.setItem('nube-subido-' + f.id, '1'); });
+    quitados.forEach(id => SNAP.delete(id));
+    ultimaEscritura = Date.now();
+    estado(`Guardado ${new Date().toLocaleTimeString('es-CO', { timeStyle: 'short' })} · ${fmt(actuales.size)} registro(s) web pendientes`);
+  } catch (e) {
+    estado('⚠ No se guardó en la base: ' + (e.message || e)); aviso('No se guardó en la base: ' + (e.message || e) + '. Los registros siguen en este equipo; vuelve a intentar.');
+  } finally { sincronizando = false; }
+}
+
+// Cambios hechos por otros colaboradores: recarga los pendientes
+function suscribir() {
+  let t = null;
+  sb.channel('otros_destajos').on('postgres_changes', { event: '*', schema: 'public', table: 'otros_destajos' }, () => {
+    if (Date.now() - ultimaEscritura < 3000 || sincronizando) return;
+    clearTimeout(t); t = setTimeout(() => cargarPendientes(false), 1200);
+  }).subscribe();
+}
+
+/* ---------- corridas (descargas de TXSTA/TXTA/PLQU) ---------- */
+async function registrarCorrida(c) {
+  if (!USUARIO) return;
+  try {
+    let ruta = null;
+    if (c.archivo instanceof File) {
+      const limpio = c.archivo.name.normalize('NFD').replace(/[^\w.\-]+/g, '_');
+      ruta = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}_${limpio}`;
+      const { error } = await sb.storage.from('cargues').upload(ruta, c.archivo, { upsert: false });
+      if (error) { console.warn(error); ruta = null; }
+    }
+    const { data, error } = await sb.from('corridas').insert({
+      labor: c.labor, nombre_labor: c.nombreLabor, tipo: c.tipo, archivo_nombre: c.archivo?.name || null, archivo_ruta: ruta, base: c.base || null, stamp: c.stamp || null,
+      n: c.n || 0, nombres: c.nombres || [], txsta: c.txsta || null, txta: c.txta || null, plqu: c.plqu || null, registros_web: (c.registrosWeb || []).length,
+    }).select('id').single();
+    if (error) throw error;
+    aviso('Corrida guardada en el histórico.');
+    if (c.registrosWeb?.length && confirm(`¿Marcar los ${c.registrosWeb.length} registro(s) web de esta descarga como cargados a SAP?\n\nSalen de la lista de pendientes y quedan en el histórico (los puedes retomar o editar desde allí).`)) {
+      const { error: e2 } = await sb.from('otros_destajos').update({ estado: 'exportado', corrida_id: data.id }).in('id', c.registrosWeb);
+      if (e2) throw e2;
+      const quedan = window.Normalizador.getManual().filter(m => !c.registrosWeb.includes(m.id));
+      c.registrosWeb.forEach(id => SNAP.delete(id));
+      window.Normalizador.setManual(quedan);
+      estado(`Conectado · ${fmt(quedan.length)} registro(s) web pendientes`);
+    }
+  } catch (e) { aviso('La descarga se hizo, pero no se guardó en el histórico: ' + (e.message || e)); }
+}
+
+/* ---------- histórico ---------- */
+const LABORES = { aplicadores: 'Aplicadores', mantenimiento: 'Mantenimiento', sanidad: 'Sanidad', otros: 'Otros destajos', cosecha: 'Cosecha' };
+function bajar(nombre, data) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+function abrirHistorico(tab = 'corridas') {
+  $('nbHist')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `<div id="nbHist" role="dialog" aria-modal="true" aria-label="Histórico"><div class="box">
+    <div class="top"><h2>🕘 Histórico</h2><div class="tabs"><button type="button" data-t="corridas">Corridas y descargas</button> <button type="button" data-t="registros">Registros web de otros destajos</button></div><button type="button" class="btn ghost sm" id="nbCerrar">Cerrar ✕</button></div>
+    <div id="nbCont"></div></div></div>`);
+  $('nbCerrar').onclick = () => $('nbHist').remove();
+  $('nbHist').addEventListener('click', e => { if (e.target.id === 'nbHist') $('nbHist').remove(); });
+  $('nbHist').querySelectorAll('.tabs button').forEach(b => b.onclick = () => verTab(b.dataset.t));
+  verTab(tab);
+}
+function verTab(t) {
+  $('nbHist').querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  t === 'corridas' ? verCorridas() : verRegistros();
+}
+
+async function verCorridas() {
+  const c = $('nbCont');
+  c.innerHTML = `<div class="fil"><select id="hfLab"><option value="">Todas las labores</option>${Object.entries(LABORES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <input id="hfTxt" placeholder="Archivo o usuario"><input type="date" id="hfDesde" title="Desde"><input type="date" id="hfHasta" title="Hasta"><button type="button" class="btn sm" id="hfIr">Buscar</button></div><div id="hfRes" class="hint">Cargando…</div>`;
+  const buscar = async () => {
+    let q = sb.from('corridas').select('id,creado_en,creado_email,labor,nombre_labor,tipo,archivo_nombre,archivo_ruta,n,nombres,registros_web').order('creado_en', { ascending: false }).limit(300);
+    if ($('hfLab').value) q = q.eq('labor', $('hfLab').value);
+    if ($('hfDesde').value) q = q.gte('creado_en', $('hfDesde').value);
+    if ($('hfHasta').value) q = q.lte('creado_en', $('hfHasta').value + 'T23:59:59');
+    if ($('hfTxt').value.trim()) { const s = $('hfTxt').value.trim().replace(/[%,()]/g, ' '); q = q.or(`archivo_nombre.ilike.%${s}%,creado_email.ilike.%${s}%`); }
+    const { data, error } = await q;
+    if (error) { $('hfRes').textContent = 'Error: ' + error.message; return; }
+    $('hfRes').innerHTML = !data.length ? 'No hay corridas con esos filtros.' : `<table><thead><tr><th>Fecha</th><th>Usuario</th><th>Labor</th><th>Tipo</th><th>Archivo de entrada</th><th class="n">Líneas</th><th>Acciones</th></tr></thead><tbody>${data.map(r => `<tr>
+      <td>${fechaHora(r.creado_en)}</td><td>${esc(r.creado_email)}</td><td>${esc(r.nombre_labor || r.labor)}</td><td>${esc(r.tipo)}${r.registros_web ? ` <span class="chip">${r.registros_web} web</span>` : ''}</td>
+      <td>${esc(r.archivo_nombre || (r.registros_web ? '(solo registros web)' : ''))}</td><td class="n">${fmt(r.n)}</td>
+      <td class="acc" data-id="${r.id}">${r.tipo === 'TXSTA' ? `<button data-a="txsta">TXSTA</button><button data-a="txta">TXTA</button>` : `<button data-a="plqu">PLQU</button>`}
+        ${r.archivo_ruta ? `<button data-a="entrada">Archivo entrada</button><button data-a="retomar">↺ Retomar</button>` : r.registros_web ? `<button data-a="retomar">↺ Retomar registros</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+    $('hfRes').querySelectorAll('.acc button').forEach(b => b.onclick = () => accionCorrida(b.closest('.acc').dataset.id, b.dataset.a, data.find(x => x.id === b.closest('.acc').dataset.id)));
+  };
+  $('hfIr').onclick = buscar; $('hfTxt').onkeydown = e => { if (e.key === 'Enter') buscar(); };
+  buscar();
+}
+
+async function accionCorrida(id, a, r) {
+  try {
+    if (['txsta', 'txta', 'plqu'].includes(a)) {
+      const { data, error } = await sb.from('corridas').select(a).eq('id', id).single(); if (error) throw error;
+      const nom = (r.nombres || []).find(n => n.toUpperCase().startsWith(a.toUpperCase())) || `${a.toUpperCase()}_${r.labor}.txt`;
+      bajar(nom, data[a]); return;
+    }
+    let file = null;
+    if (r.archivo_ruta) {
+      const { data, error } = await sb.storage.from('cargues').download(r.archivo_ruta); if (error) throw error;
+      file = new File([data], r.archivo_nombre || 'cargue.xlsx', { type: data.type });
+    }
+    if (a === 'entrada') { bajar(file.name, file); return; }
+    if (a === 'retomar') {
+      if (r.labor === 'otros') {
+        const { data: regs, error } = await sb.from('otros_destajos').select('*').eq('corrida_id', id).eq('eliminado', false); if (error) throw error;
+        if (regs.length && confirm(`¿Volver a dejar como pendientes los ${regs.length} registro(s) web de esta corrida para editarlos o descargarlos otra vez?`)) {
+          const { error: e2 } = await sb.from('otros_destajos').update({ estado: 'pendiente' }).in('id', regs.map(x => x.id)); if (e2) throw e2;
+          await cargarPendientes(false);
+        }
+      }
+      if (file) { if (r.labor === 'cosecha') window.NormalizadorCosecha?.cargarArchivo(file); else window.Normalizador.cargarArchivo(file, r.labor); }
+      else if (r.labor === 'otros') document.querySelector('#labores button[data-l="otros"]')?.click();
+      $('nbHist').remove(); aviso('Corrida retomada: revisa los resultados y descarga de nuevo si hace falta.');
+    }
+  } catch (e) { aviso('No se pudo: ' + (e.message || e)); }
+}
+
+async function verRegistros() {
+  const c = $('nbCont');
+  c.innerHTML = `<div class="fil"><input id="hrTxt" placeholder="Cédula o nombre"><select id="hrEst"><option value="todos">Todos</option><option value="pendiente">Pendientes</option><option value="exportado">Cargados a SAP</option><option value="eliminado">Eliminados</option></select>
+    <select id="hrCod"><option value="">Todos los códigos</option><option>DPN</option><option>DPH5</option><option>DPH7</option><option>DPHAAP</option></select>
+    <input type="date" id="hrDesde" title="Fecha desde"><input type="date" id="hrHasta" title="Fecha hasta"><button type="button" class="btn sm" id="hrIr">Buscar</button></div><div id="hrRes" class="hint">Cargando…</div>`;
+  const buscar = async () => {
+    let q = sb.from('otros_destajos').select('*').order('fecha', { ascending: false }).order('cc').limit(1000);
+    const est = $('hrEst').value;
+    if (est === 'eliminado') q = q.eq('eliminado', true); else if (est !== 'todos') q = q.eq('estado', est).eq('eliminado', false);
+    if ($('hrCod').value) q = q.eq('cod', $('hrCod').value);
+    if ($('hrDesde').value) q = q.gte('fecha', $('hrDesde').value);
+    if ($('hrHasta').value) q = q.lte('fecha', $('hrHasta').value);
+    const s = $('hrTxt').value.trim();
+    if (s) q = /^\d+$/.test(s) ? q.eq('cc', Number(s)) : q.ilike('nombre', `%${s.replace(/[%,()]/g, ' ')}%`);
+    const { data, error } = await q;
+    if (error) { $('hrRes').textContent = 'Error: ' + error.message; return; }
+    $('hrRes').innerHTML = !data.length ? 'No hay registros con esos filtros.' : `<div class="hint" style="margin-bottom:6px">${fmt(data.length)} registro(s)${data.length === 1000 ? ' (máximo 1.000; afina los filtros)' : ''}</div><table><thead><tr><th>Fecha</th><th>Cédula</th><th>Nombre</th><th>Labor</th><th>Cód.</th><th class="n">Valor</th><th>Unidad</th><th>Clave</th><th>Descripción</th><th>Estado</th><th>Creado</th><th>Modificado</th><th>Acciones</th></tr></thead><tbody>${data.map(r => {
+      const st = r.eliminado ? 'eliminado' : r.estado;
+      return `<tr><td>${esc(r.fecha)}</td><td>${r.cc}</td><td>${esc(r.nombre)}</td><td>${esc(r.labor)}</td><td>${esc(r.cod)}</td><td class="n">${fmt(r.valor, 2)}</td><td>${esc(r.unidad)}</td><td>${esc(r.clave)}</td><td>${esc(r.descripcion)}</td>
+      <td><span class="chip ${st}">${st === 'exportado' ? 'cargado a SAP' : st}</span></td><td>${esc(r.creado_email)}<br><span class="hint">${fechaHora(r.creado_en)}</span></td><td>${esc(r.modificado_email || '')}<br><span class="hint">${fechaHora(r.modificado_en)}</span></td>
+      <td class="acc" data-id="${r.id}"><button data-a="editar">✎ Editar</button>${st !== 'pendiente' ? `<button data-a="reactivar">↺ ${st === 'eliminado' ? 'Restaurar' : 'Retomar'}</button>` : ''}<button data-a="cambios">Cambios</button></td></tr><tr hidden data-cambios="${r.id}"><td colspan="13" class="cambios"></td></tr>`;
+    }).join('')}</tbody></table>`;
+    $('hrRes').querySelectorAll('.acc button').forEach(b => b.onclick = () => accionRegistro(b.dataset.a, data.find(x => x.id === b.closest('.acc').dataset.id), buscar));
+  };
+  $('hrIr').onclick = buscar; $('hrTxt').onkeydown = e => { if (e.key === 'Enter') buscar(); };
+  buscar();
+}
+
+async function accionRegistro(a, r, refrescar) {
+  try {
+    if (a === 'cambios') {
+      const fila = $('nbCont').querySelector(`tr[data-cambios="${r.id}"]`);
+      if (!fila.hidden) { fila.hidden = true; return; }
+      const { data, error } = await sb.from('historial').select('*').eq('tabla', 'otros_destajos').eq('registro_id', r.id).order('fecha'); if (error) throw error;
+      const campos = ['fecha', 'cc', 'nombre', 'labor', 'cod', 'valor', 'unidad', 'clave', 'descripcion', 'concepto', 'estado', 'eliminado'];
+      fila.cells[0].textContent = data.map(hh => {
+        const dif = hh.accion === 'INSERT' ? 'creado' : campos.filter(k => JSON.stringify(hh.antes?.[k]) !== JSON.stringify(hh.despues?.[k])).map(k => `${k}: ${hh.antes?.[k] ?? '∅'} → ${hh.despues?.[k] ?? '∅'}`).join(' · ') || 'sin cambios de datos';
+        return `${fechaHora(hh.fecha)} · ${hh.email || ''} · ${hh.accion === 'INSERT' ? 'CREÓ' : 'CAMBIÓ'} · ${dif}`;
+      }).join('\n') || 'Sin historial.';
+      fila.hidden = false; return;
+    }
+    if (a === 'reactivar' || a === 'editar') {
+      if (r.eliminado || r.estado !== 'pendiente') {
+        const { error } = await sb.from('otros_destajos').update({ estado: 'pendiente', eliminado: false }).eq('id', r.id); if (error) throw error;
+        await cargarPendientes(false);
+      }
+      if (a === 'editar') { const m = window.Normalizador.getManual().find(x => x.id === r.id) || aManual(r); $('nbHist').remove(); window.Normalizador.editar(m); }
+      else { aviso('Registro de nuevo en pendientes.'); refrescar(); }
+    }
+  } catch (e) { aviso('No se pudo: ' + (e.message || e)); }
+}

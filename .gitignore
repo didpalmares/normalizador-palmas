@@ -1,0 +1,4 @@
+*.xlsx
+*.txt
+!README*.txt
+.env

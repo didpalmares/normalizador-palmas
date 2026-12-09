@@ -1,0 +1,161 @@
+-- =====================================================================
+-- Normalizador de labores · base de datos (Supabase)
+-- Ejecutar UNA vez en Supabase → SQL Editor → New query → Run.
+-- Crea: colaboradores autorizados, registros web de otros destajos,
+-- corridas (descargas TXSTA/TXTA/PLQU con su archivo de entrada),
+-- historial de cambios y el bucket privado "cargues".
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------- Colaboradores autorizados ----------
+-- Solo los correos de esta tabla (activos) pueden leer y escribir.
+create table if not exists public.colaboradores (
+  email   text primary key,
+  nombre  text,
+  activo  boolean not null default true,
+  creado_en timestamptz not null default now()
+);
+
+create or replace function public.es_colaborador()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.colaboradores
+    where lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) and activo
+  );
+$$;
+grant execute on function public.es_colaborador() to authenticated;
+
+-- ---------- Registros web de otros destajos ----------
+create table if not exists public.otros_destajos (
+  id          uuid primary key default gen_random_uuid(),
+  fecha       date not null,
+  cc          bigint not null,
+  nombre      text,
+  labor       text not null,
+  cod         text not null,                       -- DPN, DPH5, DPH7, DPHAAP
+  valor       numeric(14,2) not null,
+  unidad      text not null default 'COP',         -- COP, HORAS, DIAS, HECTAREAS
+  clave       text,                                -- clave de la LT (DPH5, DPH7 o criterio)
+  descripcion text,
+  concepto    text,
+  estado      text not null default 'pendiente' check (estado in ('pendiente', 'exportado')),
+  eliminado   boolean not null default false,
+  corrida_id  uuid,
+  creado_por      uuid default auth.uid(),
+  creado_email    text default (auth.jwt() ->> 'email'),
+  creado_en       timestamptz not null default now(),
+  modificado_por  uuid,
+  modificado_email text,
+  modificado_en   timestamptz not null default now()
+);
+create index if not exists otros_destajos_estado_idx on public.otros_destajos (estado, eliminado);
+create index if not exists otros_destajos_cc_idx on public.otros_destajos (cc, fecha);
+
+-- ---------- Corridas: cada descarga de TXSTA/TXTA o PLQU ----------
+create table if not exists public.corridas (
+  id             uuid primary key default gen_random_uuid(),
+  labor          text not null,
+  nombre_labor   text,
+  tipo           text not null,                    -- TXSTA (incluye TXTA) o PLQU
+  archivo_nombre text,
+  archivo_ruta   text,                             -- ruta en el bucket "cargues"
+  base           text,
+  stamp          text,
+  n              integer default 0,
+  nombres        text[],
+  txsta          text,
+  txta           text,
+  plqu           text,
+  registros_web  integer default 0,
+  creado_por     uuid default auth.uid(),
+  creado_email   text default (auth.jwt() ->> 'email'),
+  creado_en      timestamptz not null default now()
+);
+create index if not exists corridas_fecha_idx on public.corridas (creado_en desc);
+
+-- ---------- Historial de cambios ----------
+create table if not exists public.historial (
+  id          bigint generated always as identity primary key,
+  tabla       text not null,
+  registro_id uuid,
+  accion      text not null,                       -- INSERT, UPDATE
+  antes       jsonb,
+  despues     jsonb,
+  usuario     uuid default auth.uid(),
+  email       text default (auth.jwt() ->> 'email'),
+  fecha       timestamptz not null default now()
+);
+create index if not exists historial_registro_idx on public.historial (tabla, registro_id, fecha);
+
+-- Quién y cuándo modificó
+create or replace function public.marcar_modificado()
+returns trigger language plpgsql as $$
+begin
+  new.modificado_por := auth.uid();
+  new.modificado_email := auth.jwt() ->> 'email';
+  new.modificado_en := now();
+  new.creado_por := old.creado_por; new.creado_email := old.creado_email; new.creado_en := old.creado_en;
+  return new;
+end $$;
+drop trigger if exists otros_destajos_modificado on public.otros_destajos;
+create trigger otros_destajos_modificado before update on public.otros_destajos
+  for each row execute function public.marcar_modificado();
+
+-- Copia de cada cambio en el historial (los textos grandes de las corridas no se copian)
+create or replace function public.guardar_historial()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare a jsonb; d jsonb;
+begin
+  a := case when tg_op = 'INSERT' then null else to_jsonb(old) - 'txsta' - 'txta' - 'plqu' end;
+  d := to_jsonb(new) - 'txsta' - 'txta' - 'plqu';
+  insert into public.historial (tabla, registro_id, accion, antes, despues)
+  values (tg_table_name, new.id, tg_op, a, d);
+  return new;
+end $$;
+drop trigger if exists otros_destajos_historial on public.otros_destajos;
+create trigger otros_destajos_historial after insert or update on public.otros_destajos
+  for each row execute function public.guardar_historial();
+drop trigger if exists corridas_historial on public.corridas;
+create trigger corridas_historial after insert on public.corridas
+  for each row execute function public.guardar_historial();
+
+-- ---------- Permisos (RLS): solo colaboradores; nadie borra (borrado lógico) ----------
+alter table public.colaboradores  enable row level security;
+alter table public.otros_destajos enable row level security;
+alter table public.corridas       enable row level security;
+alter table public.historial      enable row level security;
+
+drop policy if exists colab_lee on public.colaboradores;
+create policy colab_lee on public.colaboradores for select to authenticated using (public.es_colaborador());
+
+drop policy if exists od_lee on public.otros_destajos;
+drop policy if exists od_crea on public.otros_destajos;
+drop policy if exists od_edita on public.otros_destajos;
+create policy od_lee   on public.otros_destajos for select to authenticated using (public.es_colaborador());
+create policy od_crea  on public.otros_destajos for insert to authenticated with check (public.es_colaborador());
+create policy od_edita on public.otros_destajos for update to authenticated using (public.es_colaborador()) with check (public.es_colaborador());
+
+drop policy if exists co_lee on public.corridas;
+drop policy if exists co_crea on public.corridas;
+create policy co_lee  on public.corridas for select to authenticated using (public.es_colaborador());
+create policy co_crea on public.corridas for insert to authenticated with check (public.es_colaborador());
+
+drop policy if exists hi_lee on public.historial;
+create policy hi_lee on public.historial for select to authenticated using (public.es_colaborador());
+
+-- ---------- Archivos de entrada (bucket privado) ----------
+insert into storage.buckets (id, name, public) values ('cargues', 'cargues', false)
+on conflict (id) do nothing;
+drop policy if exists cargues_lee on storage.objects;
+drop policy if exists cargues_sube on storage.objects;
+create policy cargues_lee  on storage.objects for select to authenticated using (bucket_id = 'cargues' and public.es_colaborador());
+create policy cargues_sube on storage.objects for insert to authenticated with check (bucket_id = 'cargues' and public.es_colaborador());
+
+-- ---------- Tiempo real: ver al instante lo que registran otros ----------
+do $$ begin
+  alter publication supabase_realtime add table public.otros_destajos;
+exception when duplicate_object then null; end $$;
+
+-- ---------- Primer colaborador (cambia el correo por el tuyo) ----------
+-- insert into public.colaboradores (email, nombre) values ('tu-correo@empresa.com', 'Tu nombre');

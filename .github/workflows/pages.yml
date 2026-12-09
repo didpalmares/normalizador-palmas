@@ -1,0 +1,34 @@
+# Publica la web en GitHub Pages cada vez que se sube un cambio a la rama main.
+name: Publicar en GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Marcar la versión publicada
+        run: |
+          V="$(date -u +%Y%m%d%H%M)-${GITHUB_SHA::7}"
+          mkdir -p _site
+          cp -r index.html app.js config.js .nojekyll _site/
+          sed -i "s/__VERSION__/$V/" _site/index.html
+          echo "{ \"version\": \"$V\" }" > _site/version.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
